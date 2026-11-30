@@ -6,7 +6,16 @@
   const monthLabel = (m) => new Date(m + '-01T00:00:00').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
   const kpi = (label, value, sub, icon, tone) => `<div class="card kpi"><div class="kpi-icon ${tone}"><i class="ti ti-${icon}"></i></div><div class="label">${label}</div><div class="value">${value}</div><div class="sub">${sub}</div></div>`;
   const monthPicker = (m) => `<label class="small muted" style="display:flex;gap:6px;align-items:center">Month <input type="month" name="month" value="${esc(m)}" style="width:auto"></label>`;
-  const OT_PILL = { approved: ['Overtime approved', 'in'], rejected: ['Overtime rejected', ''], pending: ['Overtime awaiting approval', 'info'] };
+  const OT_PILL = { approved: ['Overtime approved', 'in'], rejected: ['Overtime rejected', ''], pending: ['Overtime awaiting approval', 'info'],
+    not_reported: ['Not reported: not payable', ''] };
+  const hm = (min) => { const m = Math.max(0, Math.round(min || 0)); return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
+  /** A day's overtime: the flat per-day kind (before overtime reports started) or recorded vs verified hours from the report. */
+  const otText = (o, link) => (o.legacy || o.recorded_min === undefined
+    ? `Worked late, out ${esc(timeOf(o.out_at))}`
+    : `Overtime, out ${esc(timeOf(o.out_at))} · ${hm(o.recorded_min)} recorded${o.state === 'approved' ? ` · ${hm(o.verified_min)} verified` : ''}${link && o.claim_id ? ` <a href="#/${link}${link === 'overtime' ? '/' + o.claim_id : ''}">Report</a>` : ''}`);
+  const otSummary = (c) => (c.counts.overtime_recorded_min
+    ? `Overtime (${hm(c.counts.overtime_verified_min)} verified of ${hm(c.counts.overtime_recorded_min)} recorded)`
+    : `Overtime (${c.counts.overtime} day${c.counts.overtime === 1 ? '' : 's'})`);
 
   /** Advances given in the month; admins can remove them while the month is open. */
   function advancesHtml(list, editable) {
@@ -25,14 +34,14 @@
       const items = d.items.map((i) => `<div style="display:flex;justify-content:space-between;gap:10px">
         <span>${esc(i.label)}${i.charge_id ? ' <span class="pill out">Rule</span>' : ''}${i.waived ? ` <span class="pill in" title="${esc(i.waived)}">Waived</span><div class="faint small">${esc(i.waived)}</div>` : ''}${i.note ? `<div class="faint small">${esc(i.note)}</div>` : ''}</span>
         <span class="num ${i.amount < 0 ? 'bad' : 'faint'}" style="white-space:nowrap">${i.waived ? `<s>${money(-i.charge)}</s>` : money(i.amount)}${waiveBtn(i)}</span></div>`).join('');
-      const ot = d.overtime ? `<div style="display:flex;justify-content:space-between;gap:10px"><span>Worked late, out ${esc(timeOf(d.overtime.out_at))} <span class="pill ${OT_PILL[d.overtime.state][1]}">${OT_PILL[d.overtime.state][0]}</span></span>
+      const ot = d.overtime ? `<div style="display:flex;justify-content:space-between;gap:10px"><span>${otText(d.overtime, admin ? 'overtime' : 'my-overtime')} <span class="pill ${OT_PILL[d.overtime.state][1]}">${OT_PILL[d.overtime.state][0]}</span></span>
         <span class="num ${d.overtime.amount ? 'in' : 'faint'}">${money(d.overtime.amount, { sign: true })}</span></div>` : '';
       const codes = d.items.map((i) => i.code);
       const actions = !editable ? '' : [
         d.status === 'absent' ? btn('absence_approved', has('absence_approved'), 'Approved absence', 'calendar-check') + btn('absence_notified', has('absence_notified'), 'Notified / forgot clock-in', 'message') : '',
         codes.includes('late') || codes.includes('very_late') ? btn('late_approved', has('late_approved'), 'Late permission', 'clock-check') : '',
         codes.includes('report') ? btn('report_waived', has('report_waived'), 'Waive report charge', 'file-check') : '',
-        d.overtime ? btn('overtime_approved', has('overtime_approved'), 'Approve overtime', 'check') + btn('overtime_rejected', has('overtime_rejected'), 'Reject overtime', 'x') : '',
+        d.overtime?.legacy ? btn('overtime_approved', has('overtime_approved'), 'Approve overtime', 'check') + btn('overtime_rejected', has('overtime_rejected'), 'Reject overtime', 'x') : '',
       ].join('');
       return `<li class="li" style="display:block" data-day="${d.date}"><div class="t" style="margin-bottom:4px">${esc(fmtDate(d.date))}${d.in ? ` <span class="faint small">· in ${esc(timeOf(d.in))}${d.out ? `, out ${esc(timeOf(d.out))}` : ''}</span>` : ''}</div>
         <div class="small" style="display:grid;gap:4px">${items}${ot}</div>${actions ? `<div class="actions" style="margin-top:8px;flex-wrap:wrap">${actions}</div>` : ''}</li>`;
@@ -47,7 +56,7 @@
           <span>Absences (${c.counts.absence})</span><span class="bad">${money(-c.totals.absence)}</span>
           <span>Missed / late daily reports (${c.counts.report})</span><span class="bad">${money(-c.totals.report)}</span>
           <span>Rule breaks: clock-out, GPS, sign-off, overdue, returned (${c.counts.conduct || 0})</span><span class="bad">${money(-((c.totals && c.totals.conduct) || 0))}</span>
-          <span>Overtime (${c.counts.overtime} day${c.counts.overtime === 1 ? '' : 's'})${c.counts.overtime_pending ? ` <span class="pill info">${c.counts.overtime_pending} awaiting approval</span>` : ''}</span><span class="in">${money(c.overtime, { sign: true })}</span>
+          <span>${otSummary(c)}${c.counts.overtime_pending ? ` <span class="pill info">${c.counts.overtime_pending} awaiting approval</span>` : ''}</span><span class="in">${money(c.overtime, { sign: true })}</span>
           <span>Adjustments</span><span class="${c.adjustments_total < 0 ? 'bad' : ''}">${money(c.adjustments_total, { sign: true })}</span>
           <span>Salary advances (${c.advances.length})</span><span class="${c.advances_total ? 'bad' : ''}">${money(-c.advances_total)}</span>
           <span style="border-top:1px solid var(--border);padding-top:6px;font-weight:600">Net pay</span><b style="border-top:1px solid var(--border);padding-top:6px;font-size:18px" class="${c.net < 0 ? 'bad' : ''}">${money(c.net)}</b>
@@ -81,7 +90,7 @@
     const plural = (k, one, many) => `${k} ${k === 1 ? one : many}`;
     const days = c.days.map((d) => {
       const items = d.items.map((i) => `<div>${esc(i.label)}${i.waived ? ` <span class="pill in" title="${esc(i.waived)}">Excused</span><div class="faint small">${esc(i.waived)}</div>` : ''}${i.note ? `<div class="faint small">${esc(i.note)}</div>` : ''}</div>`).join('');
-      const ot = d.overtime ? `<div>Worked late, out ${esc(timeOf(d.overtime.out_at))} <span class="pill ${OT_PILL[d.overtime.state][1]}">${OT_PILL[d.overtime.state][0]}</span></div>` : '';
+      const ot = d.overtime ? `<div>${otText(d.overtime, 'my-overtime')} <span class="pill ${OT_PILL[d.overtime.state][1]}">${OT_PILL[d.overtime.state][0]}</span></div>` : '';
       return `<li class="li" style="display:block"><div class="t" style="margin-bottom:4px">${esc(fmtDate(d.date))}${d.in ? ` <span class="faint small">· in ${esc(timeOf(d.in))}${d.out ? `, out ${esc(timeOf(d.out))}` : ''}</span>` : ''}</div>
         <div class="small" style="display:grid;gap:4px">${items}${ot}</div></li>`;
     }).join('');
@@ -91,7 +100,7 @@
         ${kpi('Absent', n.absence, 'Without approval', 'calendar-x', n.absence ? 'tone-bad' : 'tone-in')}
         ${kpi('Daily reports', n.report, 'Missed or late', 'file-alert', n.report ? 'tone-bad' : 'tone-in')}
         ${kpi('Rule breaks', n.conduct || 0, 'Clock-out, GPS, sign-off, tasks', 'alert-octagon', n.conduct ? 'tone-bad' : 'tone-in')}
-        ${kpi('Overtime', n.overtime, n.overtime_pending ? `${n.overtime_pending} awaiting approval` : 'Approved days', 'clock-plus', 'tone-info')}</div>
+        ${kpi('Overtime', n.overtime_recorded_min ? hm(n.overtime_verified_min) : n.overtime, n.overtime_pending ? `${n.overtime_pending} awaiting approval` : n.overtime_recorded_min ? `Verified of ${hm(n.overtime_recorded_min)} recorded` : 'Approved days', 'clock-plus', 'tone-info')}</div>
       ${c.locked ? `<div class="note-box small" style="margin-bottom:14px"><i class="ti ti-lock"></i> Finalised on ${esc(fmtDate(c.locked_at))}.</div>` : ''}
       ${c.rules_from > c.month + '-01' ? `<div class="faint small" style="margin-bottom:10px">Counted from ${esc(fmtDate(c.rules_from, false))}.</div>` : ''}
       <h3 style="margin:0 0 8px">Day by day</h3>
@@ -214,7 +223,9 @@
       const sum = (k) => r.rows.reduce((a, x) => a + x[k], 0);
       const noSalary = r.rows.filter((x) => !x.salary).length;
       $('#pr-body', ctx.el).innerHTML = `
-        ${r.pending.length ? `<div class="card" style="margin-bottom:14px"><div class="card-head"><h3><i class="ti ti-clock-plus"></i> Overtime awaiting approval (${r.pending.length})</h3>
+        ${r.claims_pending ? `<div class="banner" style="margin-bottom:14px;background:var(--info-soft);color:var(--info)"><i class="ti ti-clock-plus"></i>
+          ${r.claims_pending} overtime report${r.claims_pending === 1 ? '' : 's'} awaiting review. Only verified hours are paid.<a class="btn sm primary" href="#/overtime">Review overtime</a></div>` : ''}
+        ${r.pending.length ? `<div class="card" style="margin-bottom:14px"><div class="card-head"><h3><i class="ti ti-clock-plus"></i> Overtime before reports started, awaiting approval (${r.pending.length})</h3>
           <div class="actions"><button class="btn sm" data-ot="reject">Reject selected</button><button class="btn sm primary" data-ot="approve">Approve selected</button></div></div>
           <div class="table-wrap"><table class="tbl"><thead><tr><th><input type="checkbox" id="ot-all" checked aria-label="Select all"></th><th>Staff</th><th>Date</th><th>Clocked out</th><th class="r">Pay</th></tr></thead><tbody>
           ${r.pending.map((p, i) => `<tr><td><input type="checkbox" data-ot-i="${i}" checked></td><td>${esc(p.name)}</td><td class="num">${esc(fmtDate(p.date, false))}</td>
@@ -222,7 +233,7 @@
         <div class="grid g4" style="margin-bottom:14px">
           ${kpi('Total salaries', money(sum('salary'), { short: true }), noSalary ? `${noSalary} staff with no salary set` : `${r.rows.length} staff`, 'users', noSalary ? 'tone-out' : 'tone-brand')}
           ${kpi('Deductions', money(sum('deductions'), { short: true }), sum('advances') ? `+ ${money(sum('advances'), { short: true })} in advances` : 'Lateness, absence, reports, rule breaks', 'arrow-down-right', 'tone-bad')}
-          ${kpi('Overtime', money(sum('overtime'), { short: true }), `${r.pending.length} awaiting approval`, 'clock-plus', 'tone-in')}
+          ${kpi('Overtime', money(sum('overtime'), { short: true }), `${r.pending.length + (r.claims_pending || 0)} awaiting approval`, 'clock-plus', 'tone-in')}
           ${kpi('Net payroll', money(sum('net'), { short: true }), monthLabel(month), 'cash', 'tone-info')}</div>
         <div class="card">${r.rows.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>Staff</th><th class="r">Salary</th><th class="r">Deductions</th><th class="r hide-sm">Overtime</th><th class="r hide-sm">Adjustments</th><th class="r hide-sm">Advances</th><th class="r">Net pay</th><th></th></tr></thead><tbody>
           ${r.rows.map((x) => `<tr class="click" data-u="${x.id}"><td><div style="font-weight:500">${esc(x.name)}</div>
@@ -289,7 +300,7 @@
           <li>Late: clocking in after ${esc(App.cfg.work_start)}; more than ${r.very_late_min} minutes counts as very late.</li>
           <li>Absent: a working day with no clock-in and no approval.</li>
           <li>Daily report: send it by ${esc(r.report_deadline)} each working day.</li>
-          <li>Overtime: clocking out ${r.overtime_min}+ minutes after ${esc(App.cfg.work_end)}, once your admin approves it.</li>
+          <li>Overtime: clocking out ${r.overtime_min}+ minutes after ${esc(App.cfg.work_end)} records overtime, but only the hours management verifies from your <a href="#/my-overtime">overtime report</a> and its evidence are paid.</li>
           <li>Clock out every time you leave a site. A visit with no clock-out is a deduction.</li>
           <li>Keep location (GPS) on when you clock in or out. Clocking without GPS is a deduction, even with a reason.</li>
           <li>Get the client's signature when you complete a job, and finish job order items by their due time (or ask for more time first).</li>

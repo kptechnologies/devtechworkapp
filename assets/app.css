@@ -321,7 +321,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .banner.ok { background: var(--in-soft); color: var(--in); }
 .banner .btn { margin-left: auto; }
 .lightbox { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.88); display: grid; place-items: center; padding: 20px; }
-.lightbox img { max-width: 100%; max-height: 90vh; border-radius: 8px; }
+.lightbox img, .lightbox video { max-width: 100%; max-height: 90vh; border-radius: 8px; }
 .lightbox .btn { position: absolute; top: 14px; right: 14px; }
 
 /* Notifications popover */

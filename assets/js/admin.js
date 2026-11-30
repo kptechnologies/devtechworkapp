@@ -459,7 +459,12 @@
           <div class="form-row">${payField('very_late_min', 'Very late after (minutes)', 'min')}${payField('absent', 'Absent without approval')}</div>
           <div class="form-row">${payField('absent_notified', 'Failed to clock in, notified')}${payField('report_missing', 'No daily report')}</div>
           <div class="form-row"><div class="field"><label for="se-pay-rd">Report deadline</label><input type="time" id="se-pay-rd" name="report_deadline" value="${esc(pr.report_deadline)}"></div>${payField('job_failure', 'Job order failure (preset)')}</div>
-          <div class="form-row">${payField('overtime', 'Overtime, per approved day')}${payField('overtime_min', 'Overtime after closing (minutes)', 'min')}</div>
+          <h4 style="margin:16px 0 4px">Overtime</h4>
+          <p class="muted small" style="margin-bottom:10px">Clocking out late only records overtime. Staff file an <a href="#/overtime">overtime report</a> with what they did, what it achieved and evidence; an admin or manager then approves the productive hours. Only verified hours are paid.</p>
+          <div class="form-row">${payField('overtime_rate', 'Overtime, per verified hour')}${payField('overtime_min', 'Overtime after closing (minutes)', 'min')}</div>
+          <div class="form-row">${payField('overtime_report_days', 'Days staff have to file a skipped report', 'days')}<div class="field"><label for="se-pay-of">Overtime reports start from</label><input type="date" id="se-pay-of" name="overtime_reports_from" value="${esc(pr.overtime_reports_from)}">
+            <div class="help">Overtime on earlier days is paid per approved day, below.</div></div></div>
+          <div class="form-row">${payField('overtime', 'Overtime per approved day (days before reports started)')}<div></div></div>
           <div class="field"><label for="se-pay-ef">Rules apply from</label><input type="date" id="se-pay-ef" name="effective_from" value="${esc(pr.effective_from)}" style="max-width:220px">
             <div class="help">Days before this date are never charged.</div></div>
           <h4 style="margin:16px 0 4px">Automatic deductions for broken rules</h4>

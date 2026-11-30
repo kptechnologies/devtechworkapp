@@ -2,7 +2,7 @@ Options -Indexes
 DirectoryIndex index.php
 
 # Block direct access to code, config, and data files
-<FilesMatch "^(config\.php|config\.sample\.php|.*\.sql|.*\.md|.*\.log|\.env.*)$">
+<FilesMatch "^(config\.php|config\.sample\.php|.*\.sql|.*\.md|.*\.log|\.env.*|\.user\.ini)$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>

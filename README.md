@@ -128,6 +128,26 @@ The portal names the nearest client site and the distance. An hour after closing
 
 **Attendance → Clock-ins** shows the daily register (who's in, late, left early, selfies, map links, reasons). **Attendance → Report** gives each staff member's days present and absent, late days and minutes late, average arrival time, early leaves, missed clock-outs, hours worked and punctuality for any date range, with a colour-coded calendar per person and a CSV export. Staff see their own report under **My attendance**. Admins can correct a time or add one manually with a reason, which is flagged and kept in the audit log.
 
+## Overtime
+
+Clocking out late **records** overtime but doesn't pay it. Only **verified** overtime is paid: the hours management accepts after reading the staff member's report and checking the evidence.
+
+- **Recorded overtime** comes from the clock. On a working day it runs from the end of work (or the first clock-in, if later) to the day's last clock-out. On a day off, all the time clocked in counts. It only counts once it passes the minimum set in **Settings → Pay rules** (default 30 minutes). Visits with no clock-out never count.
+- **The report.** When a clock-out is after hours, an optional **Overtime report** form opens. It asks for:
+  - **Work completed**: the tasks done in the extra time.
+  - **Achievements**: the results.
+  - **Evidence**: photos, screenshots, short videos, PDF/Word/Excel files or links (Google Drive, YouTube…). At least one is needed.
+
+  Staff press **Submit overtime report** or **Skip overtime report**. A skipped day isn't payable. It can still be filed from **My overtime** for a few days (default 2). Staff can edit a report until it's decided.
+- **Review.** **Overtime** shows management, for any date range:
+  - Recorded hours, reports submitted, verified hours and claims awaiting review, plus a recorded-vs-verified table per staff member.
+  - Each claim's clock-ins, selfies, work notes, report and evidence.
+
+  Admins and managers approve the productive time, which can be less than recorded (with a note), or reject with a reason. Nobody decides their own claim. Supervisors and sub admins recommend; the recommendation shows on the claim. Admins can add a productivity bonus. Decisions can be changed until the month's payroll is locked.
+- **Payroll** pays verified hours × the **Overtime, per verified hour** rate, plus any bonus. Payroll, the CSV export and statements show recorded and verified hours. Days before **Overtime reports start from** keep the old flat amount per approved day.
+
+**Video uploads.** Evidence videos can be up to 50MB (`upload_max_video_mb` in `config.php`), but never more than PHP accepts. The included `.user.ini` raises PHP's limits to 64MB on most cPanel hosts (it can take 5 minutes to apply). If uploads still fail, set `upload_max_filesize = 64M` and `post_max_size = 72M` in cPanel → **MultiPHP INI Editor**.
+
 ## Timetables
 
 **Timetable** holds each school's weekly classes: day, start and end time, class, subject, teacher and room.
@@ -168,6 +188,7 @@ Set a role under **Staff setup**. Every role below admin is still an employee: t
 | Memos to staff, and requests to the admin | ✓ | ✓ | ✓ | ✓ (decides requests) |
 | Queries | Proposes | Raises and closes | Raises and closes | Raises, closes, sets fines |
 | More time on a job or task | Recommends | Recommends | Approves | Approves |
+| Overtime claims (verified hours) | Recommends | Recommends | Approves | Approves (and adds bonuses) |
 | Expense review and funding requests | | | ✓ (not their own) | ✓ |
 | Add and edit staff accounts | | | Staff, supervisors, sub admins | Everyone |
 | Payroll, salaries, fines, bank details, balances, ledger, company wallet, settings | | | | ✓ |

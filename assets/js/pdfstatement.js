@@ -189,7 +189,9 @@
       const styleRows = {};
       const row = (cells, kind) => { styleRows[body.length] = kind; body.push(cells); };
       row(['Basic salary', '', naira(m.salary)]);
-      if (m.overtime || m.overtime_days) row(['Overtime (approved)', String(m.overtime_days), naira(m.overtime)]);
+      if (m.overtime || m.overtime_days) {
+        row([m.overtime_hours ? `Overtime (${m.overtime_hours} verified hour${m.overtime_hours === 1 ? '' : 's'})` : 'Overtime (approved)', String(m.overtime_days), naira(m.overtime)]);
+      }
       m.bonuses.forEach((b) => row([`Bonus – ${b.label}${b.reason ? ` (${b.reason})` : ''}`, '', naira(b.amount)]));
       row(['TOTAL EARNINGS', '', naira(m.earnings)], 'total');
       const groups = m.groups.filter((g) => g.count || g.amount);

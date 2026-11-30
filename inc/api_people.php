@@ -868,8 +868,10 @@ function act_clock(array $in, array $me): void
     if (in_array('no_gps', $flags, true)) {
         charge_no_gps($me['id'], $id, $action, $reason);
     }
+    // Clocking out after hours records overtime and offers the optional overtime report form.
+    $overtime = $action === 'out' ? overtime_after_clock_out($me, $open['work_date']) : null;
     $r = attendance_row(q('SELECT * FROM attendance WHERE id = ?', [$id])->fetch());
-    json_out(['ok' => true, 'record' => $r]);
+    json_out(['ok' => true, 'record' => $r, 'overtime' => $overtime]);
 }
 
 /**
@@ -1142,6 +1144,7 @@ function act_attendance_edit(array $in, array $me): void
         $id = (int)db()->lastInsertId();
         audit('attendance_add', 'attendance', $id, ['user' => $uid, 'date' => $date, 'note' => $note]);
     }
+    overtime_sync_day($uid, $date); // recorded overtime follows the corrected times
     touch_change();
     json_out(['ok' => true, 'id' => $id]);
 }

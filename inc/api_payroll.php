@@ -1,5 +1,5 @@
 <?php
-/* Payroll: monthly salary less attendance charges, plus approved overtime and manual adjustments.
+/* Payroll: monthly salary less attendance charges, plus verified overtime and manual adjustments.
    Charges come from the staff notice of 9 October 2026; amounts are set in Settings → Pay rules. */
 
 const PAY_MARKS = [
@@ -21,6 +21,10 @@ function pay_rule_defaults(): array
         'report_missing' => 3000, 'report_deadline' => '22:00',
         'job_failure' => 3000,
         'overtime' => 1500, 'overtime_min' => 30,
+        // Overtime reports (inc/api_overtime.php): from this date only verified hours are paid, at overtime_rate per hour.
+        // Days before it keep the flat 'overtime' amount per approved day.
+        'overtime_rate' => 1500, 'overtime_report_days' => 2,
+        'overtime_reports_from' => (string)(setting('_overtime_reports_from') ?: today()),
         'effective_from' => '2026-10-09',
         // Automatic deductions (inc/discipline.php); 0 turns a rule off. Nothing before discipline_from is charged.
         'missed_clockout' => 3000, 'no_gps' => 1500, 'signoff_skipped' => 2000, 'task_overdue' => 1500, 'job_returned' => 3000,
@@ -57,12 +61,15 @@ function payroll_staff(string $month): array
         [$month . '-01', date('Y-m-t', strtotime($month . '-01'))])->fetchAll();
 }
 
-/** Days that qualify for overtime but haven't been approved or rejected yet (unlocked months only). */
+/**
+ * Days before overtime reports started that qualify for the flat overtime amount but haven't been approved or rejected yet
+ * (unlocked months only). Later days are decided from their overtime report (overtime_claims_pending()).
+ */
 function payroll_overtime_pending(?int $uid = null, ?string $month = null): array
 {
     $r = pay_rules();
-    $w = '';
-    $p = [];
+    $w = ' AND a.work_date < ?';
+    $p = [$r['overtime_reports_from']];
     if ($uid) {
         $w .= ' AND a.user_id = ?';
         $p[] = $uid;
@@ -131,10 +138,15 @@ function payroll_calc(int $uid, string $month, bool $live = false): array
     foreach (q('SELECT work_date, kind, note FROM pay_marks WHERE user_id = ? AND work_date BETWEEN ? AND ?', [$uid, $from, $to])->fetchAll() as $m) {
         $marks[$m['work_date']][$m['kind']] = $m['note'];
     }
+    $claims = [];
+    foreach (q('SELECT * FROM overtime_claims WHERE user_id = ? AND work_date BETWEEN ? AND ?', [$uid, $from, $to])->fetchAll() as $oc) {
+        $claims[$oc['work_date']] = $oc;
+    }
 
     $days = [];
     $totals = ['late' => 0, 'absence' => 0, 'report' => 0, 'conduct' => 0, 'overtime' => 0];
-    $counts = ['late' => 0, 'absence' => 0, 'report' => 0, 'conduct' => 0, 'overtime' => 0, 'overtime_pending' => 0];
+    $counts = ['late' => 0, 'absence' => 0, 'report' => 0, 'conduct' => 0, 'overtime' => 0, 'overtime_pending' => 0,
+        'overtime_recorded_min' => 0, 'overtime_verified_min' => 0];
     foreach ($calendar as $d) {
         $date = $d['date'];
         if ($date < $since || $date > today()) {
@@ -173,9 +185,25 @@ function payroll_calc(int $uid, string $month, bool $live = false): array
         }
         $ot = null;
         $out = $lastOut[$date] ?? null;
-        if ($out && strtotime($out) >= strtotime($date . ' ' . work_end()) + (int)$rules['overtime_min'] * 60) {
+        if ($date >= $rules['overtime_reports_from']) {
+            // Recorded overtime is never paid on its own: only the hours verified from the staff member's report.
+            if ($oc = $claims[$date] ?? null) {
+                $state = ['approved' => 'approved', 'rejected' => 'rejected', 'submitted' => 'pending'][$oc['status']] ?? 'not_reported';
+                $ot = ['claim_id' => (int)$oc['id'], 'out_at' => $oc['out_at'], 'recorded_min' => (int)$oc['recorded_min'],
+                    'verified_min' => $state === 'approved' ? (int)$oc['verified_min'] : 0, 'state' => $state,
+                    'amount' => $state === 'approved' ? (float)$oc['amount'] : 0, 'bonus' => $state === 'approved' ? (float)$oc['bonus'] : 0];
+                $counts['overtime_recorded_min'] += (int)$oc['recorded_min'];
+                if ($state === 'approved') {
+                    $totals['overtime'] += (float)$oc['amount'];
+                    $counts['overtime']++;
+                    $counts['overtime_verified_min'] += (int)$oc['verified_min'];
+                } elseif ($state === 'pending') {
+                    $counts['overtime_pending']++;
+                }
+            }
+        } elseif ($out && strtotime($out) >= strtotime($date . ' ' . work_end()) + (int)$rules['overtime_min'] * 60) {
             $state = array_key_exists('overtime_approved', $m) ? 'approved' : (array_key_exists('overtime_rejected', $m) ? 'rejected' : 'pending');
-            $ot = ['out_at' => $out, 'state' => $state, 'amount' => $state === 'approved' ? (float)$rules['overtime'] : 0];
+            $ot = ['out_at' => $out, 'state' => $state, 'amount' => $state === 'approved' ? (float)$rules['overtime'] : 0, 'legacy' => true];
             if ($state === 'approved') {
                 $totals['overtime'] += (float)$rules['overtime'];
                 $counts['overtime']++;
@@ -298,7 +326,7 @@ function payroll_staff_view(array $c, ?array $vis = null): array
         'days' => array_map(fn($d) => [
             'date' => $d['date'], 'status' => $d['status'], 'in' => $d['in'], 'out' => $d['out'],
             'items' => array_map(fn($i) => ['code' => $i['code'], 'label' => $i['label'], 'waived' => $i['waived'], 'note' => $i['note'] ?? null], $d['items']),
-            'overtime' => $d['overtime'] ? ['out_at' => $d['overtime']['out_at'], 'state' => $d['overtime']['state']] : null,
+            'overtime' => $d['overtime'] ? array_intersect_key($d['overtime'], array_flip(['out_at', 'state', 'claim_id', 'recorded_min', 'verified_min', 'legacy'])) : null,
         ], $c['days']),
     ];
 }
@@ -310,7 +338,8 @@ function act_payroll_list(array $in, array $me): void
     require_admin();
     $month = month_in($in);
     $rows = array_map(fn($s) => payroll_summary(payroll_calc((int)$s['id'], $month)), payroll_staff($month));
-    json_out(['ok' => true, 'month' => $month, 'rows' => $rows, 'rules' => pay_rules(), 'pending' => payroll_overtime_pending()]);
+    json_out(['ok' => true, 'month' => $month, 'rows' => $rows, 'rules' => pay_rules(), 'pending' => payroll_overtime_pending(),
+        'claims_pending' => count(overtime_claims_pending())]);
 }
 
 function act_payroll_detail(array $in, array $me): void
@@ -324,7 +353,8 @@ function act_payroll_detail(array $in, array $me): void
     }
     // Staff see their record but no amounts; deductions are for admins only.
     $r = pay_rules();
-    $rules = ['report_deadline' => $r['report_deadline'], 'very_late_min' => $r['very_late_min'], 'overtime_min' => $r['overtime_min']];
+    $rules = ['report_deadline' => $r['report_deadline'], 'very_late_min' => $r['very_late_min'], 'overtime_min' => $r['overtime_min'],
+        'overtime_reports_from' => $r['overtime_reports_from'], 'overtime_report_days' => $r['overtime_report_days']];
     $vis = visibility_for($me['id']);
     json_out(['ok' => true, 'rules' => $rules, 'statement' => $vis['statement']] + payroll_staff_view(payroll_calc($me['id'], month_in($in)), $vis));
 }
@@ -342,6 +372,9 @@ function act_payroll_mark(array $in, array $me): void
     }
     if (month_locked(substr($date, 0, 7), $uid)) {
         fail('This month is locked. Unlock it on the Payroll page first.');
+    }
+    if (str_starts_with($kind, 'overtime') && $date >= pay_rules()['overtime_reports_from']) {
+        fail('Decide this day\'s overtime from its overtime report on the Overtime page.');
     }
     if ($on && $note === '' && in_array($kind, ['absence_approved', 'absence_notified', 'late_approved', 'report_waived'], true)) {
         fail('Add a note saying why.');
@@ -366,10 +399,11 @@ function act_payroll_overtime(array $in, array $me): void
     require_admin();
     $kind = ($in['decision'] ?? '') === 'reject' ? 'overtime_rejected' : 'overtime_approved';
     $n = 0;
+    $cutover = pay_rules()['overtime_reports_from'];
     foreach ((array)($in['items'] ?? []) as $it) {
         $uid = (int)($it['user_id'] ?? 0);
         $date = (string)($it['date'] ?? '');
-        if (!$uid || !valid_date($date) || month_locked(substr($date, 0, 7), $uid)) {
+        if (!$uid || !valid_date($date) || $date >= $cutover || month_locked(substr($date, 0, 7), $uid)) {
             continue;
         }
         q("DELETE FROM pay_marks WHERE user_id = ? AND work_date = ? AND kind IN ('overtime_approved','overtime_rejected')", [$uid, $date]);
@@ -578,12 +612,14 @@ function act_payroll_export(array $in, array $me): void
     $out = fopen('php://output', 'w');
     fwrite($out, "\xEF\xBB\xBF");
     fputcsv($out, ['Staff', 'Bank', 'Account number', 'Salary', 'Late days', 'Lateness charges', 'Absences', 'Absence charges', 'Missed reports', 'Report charges',
-        'Rule breaks', 'Rule-break charges', 'Overtime days', 'Overtime pay', 'Adjustments', 'Salary advances', 'Net pay', 'Locked', 'Published']);
+        'Rule breaks', 'Rule-break charges', 'Overtime hours recorded', 'Overtime hours verified', 'Overtime days', 'Overtime pay', 'Adjustments',
+        'Salary advances', 'Net pay', 'Locked', 'Published']);
     foreach (payroll_staff($month) as $s) {
         $x = payroll_summary(payroll_calc((int)$s['id'], $month));
         fputcsv($out, array_map(fn($v) => csv_safe((string)$v), [$x['name'], $x['bank_name'], $x['bank_account'], $x['salary'], $x['counts']['late'], $x['totals']['late'],
             $x['counts']['absence'], $x['totals']['absence'], $x['counts']['report'], $x['totals']['report'],
-            $x['counts']['conduct'] ?? 0, $x['totals']['conduct'] ?? 0, $x['counts']['overtime'], $x['overtime'],
+            $x['counts']['conduct'] ?? 0, $x['totals']['conduct'] ?? 0, round(($x['counts']['overtime_recorded_min'] ?? 0) / 60, 2),
+            round(($x['counts']['overtime_verified_min'] ?? 0) / 60, 2), $x['counts']['overtime'], $x['overtime'],
             $x['adjustments'], $x['advances'], $x['net'], $x['locked'] ? 'Yes' : 'No', $x['published'] ? 'Yes' : 'No']));
     }
     exit;

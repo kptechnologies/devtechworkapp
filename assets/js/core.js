@@ -214,11 +214,12 @@
       resolve(v);
     });
   });
-  App.lightbox = (src) => {
+  App.lightbox = (src, { video = false } = {}) => {
     const lb = document.createElement('div');
     lb.className = 'lightbox';
-    lb.innerHTML = `<img src="${esc(src)}" alt=""><button class="btn"><i class="ti ti-x"></i> Close</button>`;
-    lb.addEventListener('click', () => lb.remove());
+    lb.innerHTML = `${video ? `<video src="${esc(src)}" controls autoplay playsinline preload="metadata"></video>` : `<img src="${esc(src)}" alt="">`}<button class="btn"><i class="ti ti-x"></i> Close</button>`;
+    // Clicks on the video's own controls mustn't close it.
+    lb.addEventListener('click', (e) => { if (e.target.tagName !== 'VIDEO') lb.remove(); });
     document.body.appendChild(lb);
   };
 
@@ -227,10 +228,11 @@
     if (!files || !files.length) return '<p class="faint small">No files attached.</p>';
     return `<div class="gallery">${files.map((f) => {
       const isImg = f.mime?.startsWith('image/');
+      const isVideo = f.mime?.startsWith('video/');
       const inner = isImg && f.thumb ? `<img src="file.php?id=${f.id}&thumb=1" alt="${esc(f.name)}" loading="lazy">`
         : isImg ? `<img src="file.php?id=${f.id}" alt="${esc(f.name)}" loading="lazy">`
-          : `<i class="ti ti-file-type-pdf" style="font-size:30px"></i>`;
-      return `<div class="thumb" data-file="${f.id}" data-img="${isImg ? 1 : 0}" title="${esc(f.name)}">${inner}
+          : `<i class="ti ti-${App.fileIcon(f.mime)}" style="font-size:30px"></i>`;
+      return `<div class="thumb" data-file="${f.id}" data-img="${isImg ? 1 : 0}" data-video="${isVideo ? 1 : 0}" title="${esc(f.name)}">${inner}
         ${isImg ? '' : `<span class="fname">${esc(f.name)}</span>`}
         ${removable ? `<button class="x" data-del-file="${f.id}" aria-label="Remove ${esc(f.name)}"><i class="ti ti-x"></i></button>` : ''}</div>`;
     }).join('')}</div>`;
@@ -240,6 +242,7 @@
       if (e.target.closest('[data-del-file]')) return;
       const id = t.dataset.file;
       if (t.dataset.img === '1') App.lightbox(`file.php?id=${id}`);
+      else if (t.dataset.video === '1') App.lightbox(`file.php?id=${id}`, { video: true });
       else window.open(`file.php?id=${id}`, '_blank', 'noopener');
     }));
     $$('[data-del-file]', root).forEach((b) => b.addEventListener('click', async (e) => {
@@ -275,27 +278,31 @@
 
   App.compressImage = compressImage;
 
-  /** File picker with previews. Returns { files: () => File[] (compressed), count }. */
-  App.uploader = (container, { existing = 0, label = 'Add photos', accept = 'image/*,application/pdf', capture = false } = {}) => {
+  /** File picker with previews. Returns { files: () => File[] (compressed), count }. Videos (when accepted) aren't compressed and get their own size limit. */
+  App.uploader = (container, { existing = 0, label = 'Add photos', accept = 'image/*,application/pdf', capture = false, help = '' } = {}) => {
     const max = App.cfg?.max_files || 6;
+    const maxMb = App.cfg?.max_mb || 8;
+    const videoMb = App.cfg?.max_video_mb || maxMb;
     const picked = [];
     container.innerHTML = `<div class="gallery"><label class="thumb add-file" title="${esc(label)}">
       <input type="file" accept="${accept}" multiple class="sr" ${capture ? 'capture="environment"' : ''}>
       <div style="text-align:center"><i class="ti ti-camera-plus" style="font-size:24px"></i><div class="small">${esc(label)}</div></div></label></div>
-      <div class="help faint small" style="margin-top:6px">JPG, PNG, WEBP or PDF · up to ${max} files · ${App.cfg?.max_mb || 8}MB each</div>`;
+      <div class="help faint small" style="margin-top:6px">${esc(help || 'JPG, PNG, WEBP or PDF')} · up to ${max} files · ${maxMb}MB each${/video/.test(accept) ? ` (videos ${videoMb}MB)` : ''}</div>`;
     const gal = $('.gallery', container);
     const input = $('input', container);
     const addBtn = $('.add-file', container);
     input.addEventListener('change', async () => {
       for (const f of Array.from(input.files)) {
         if (picked.length + existing >= max) { toast(`You can attach up to ${max} files.`, true); break; }
-        if (f.size > (App.cfg?.max_mb || 8) * 1024 * 1024 * 3) { toast(`${f.name} is too large.`, true); continue; }
-        const small = await compressImage(f);
-        if (small.size > (App.cfg?.max_mb || 8) * 1024 * 1024) { toast(`${f.name} is larger than ${App.cfg?.max_mb || 8}MB.`, true); continue; }
+        const isVideo = f.type.startsWith('video/');
+        if (isVideo && f.size > videoMb * 1024 * 1024) { toast(`${f.name} is larger than ${videoMb}MB. Share a shorter clip, or upload it to Google Drive or YouTube and add the link.`, true); continue; }
+        if (!isVideo && f.size > maxMb * 1024 * 1024 * 3) { toast(`${f.name} is too large.`, true); continue; }
+        const small = isVideo ? f : await compressImage(f);
+        if (!isVideo && small.size > maxMb * 1024 * 1024) { toast(`${f.name} is larger than ${maxMb}MB.`, true); continue; }
         picked.push(small);
         const t = document.createElement('div');
         t.className = 'thumb';
-        t.innerHTML = small.type.startsWith('image/') ? `<img alt="">` : `<i class="ti ti-file-type-pdf" style="font-size:30px"></i><span class="fname">${esc(small.name)}</span>`;
+        t.innerHTML = small.type.startsWith('image/') ? `<img alt="">` : `<i class="ti ti-${App.fileIcon(small.type)}" style="font-size:30px"></i><span class="fname">${esc(small.name)}</span>`;
         if (small.type.startsWith('image/')) t.querySelector('img').src = URL.createObjectURL(small);
         const x = document.createElement('button');
         x.className = 'x';
@@ -312,7 +319,7 @@
   };
 
   /* ---------------------------------------------------- school documents */
-  App.fileIcon = (mime = '') => (mime.startsWith('image/') ? 'photo' : mime === 'application/pdf' ? 'file-type-pdf'
+  App.fileIcon = (mime = '') => (mime.startsWith('image/') ? 'photo' : mime.startsWith('video/') ? 'movie' : mime === 'application/pdf' ? 'file-type-pdf'
     : /word/.test(mime) ? 'file-type-doc' : /excel|spreadsheet/.test(mime) ? 'file-type-xls' : 'file');
   const kb = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + 'MB' : Math.max(1, Math.round(n / 1024)) + 'KB');
 
@@ -518,6 +525,7 @@
         { href: 'lessons', icon: 'school', text: 'Lessons', badge: 'lessons' },
         { href: 'timetable', icon: 'calendar-time', text: 'Timetables' },
         { href: 'attendance', icon: 'clock-check', text: 'Attendance', badge: 'attendance' },
+        { href: 'overtime', icon: 'clock-plus', text: 'Overtime', badge: 'overtime' },
         { href: 'clients', icon: 'building-community', text: 'Clients' },
         { href: 'issues', icon: 'layout-kanban', text: 'Issues board' },
         { label: 'Setup' },
@@ -550,6 +558,7 @@
         { href: 'lessons', icon: 'school', text: 'Lessons', badge: 'lessons' },
         { href: 'timetable', icon: 'calendar-time', text: 'Timetables' },
         { href: 'attendance', icon: 'clock-check', text: 'Attendance' },
+        { href: 'overtime', icon: 'clock-plus', text: 'Overtime', badge: 'overtime' },
         { href: 'queries', icon: 'alert-triangle', text: 'Queries', badge: 'queries' },
         { href: 'staff', icon: 'users', text: canManageAccounts() ? 'Staff setup' : 'Staff' },
         { href: 'weekly', icon: 'chart-bar', text: 'Weekly reports' },
@@ -558,6 +567,7 @@
         { href: '', icon: 'home', text: 'Home', mobile: true },
         { href: 'wallet', icon: 'wallet', text: 'Wallet' },
         { href: 'report/new', icon: 'clipboard-plus', text: 'New report', mobile: true },
+        { href: 'my-overtime', icon: 'clock-plus', text: 'My overtime', badge: 'my_overtime' },
         { href: 'my-pay', icon: 'receipt', text: 'My pay' },
         { href: 'my-statement', icon: 'file-invoice', text: 'My deductions' },
         { href: 'my-week', icon: 'chart-line', text: 'My weekly report' },
@@ -577,6 +587,7 @@
       { href: 'spreadsheets', icon: 'table', text: 'Spreadsheet' },
       { href: 'docs', icon: 'files', text: 'Sheets & docs' },
       { href: 'attendance', icon: 'clock-check', text: 'My attendance' },
+      { href: 'my-overtime', icon: 'clock-plus', text: 'My overtime', badge: 'my_overtime' },
       { href: 'my-pay', icon: 'receipt', text: 'My pay' },
       { href: 'my-statement', icon: 'file-invoice', text: 'My deductions' },
       { href: 'my-week', icon: 'chart-line', text: 'My weekly report' },
@@ -681,6 +692,8 @@
     if ('notices' in p) App.badges.notices = p.notices;
     if ('ideas' in p) App.badges.ideas = p.ideas;
     if ('clock_problems' in p) App.badges.attendance = p.clock_problems;
+    if ('overtime' in p) App.badges.overtime = p.overtime;
+    if ('my_overtime' in p) App.badges.my_overtime = p.my_overtime;
     $$('[data-badge]').forEach((b) => {
       const n = App.badges[b.dataset.badge] || 0;
       b.textContent = n;
