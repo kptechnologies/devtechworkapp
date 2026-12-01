@@ -1,14 +1,15 @@
 <?php
 /**
- * The two-hour edit lock. Staff can change or delete what they enter for two hours. After that only an admin can,
- * unless the staff member asks and an admin agrees: approving an edit reopens the record to them for a day, and
- * approving a delete removes it there and then. A record a reviewer has sent back for fixing (a queried expense, a
+ * The edit lock. Staff can change or delete what they enter for a while (Settings → Edit lock, 2 hours unless
+ * changed). After that only an admin can, unless the staff member asks and an admin agrees: approving an edit reopens
+ * the record to them for a set time (24 hours unless changed), and approving a delete removes it there and then. A record a reviewer has sent back for fixing (a queried expense, a
  * returned lesson plan or class) stays open to its owner, because the reviewer asked for the change.
  *
  * Each save or delete action calls require_unlocked() before it changes anything, and each record's page gets
  * edit_lock_info() so it can show "Ask to edit" instead of Edit.
  */
 
+/** Defaults until an admin changes them under Settings → Edit lock. */
 const EDIT_LOCK_MINUTES = 120;
 const EDIT_REOPEN_HOURS = 24;
 const EDIT_LOCK_TYPES = [
@@ -20,8 +21,31 @@ const EDIT_LOCK_TYPES = [
     'lesson_class' => 'class log',
     'takeover'     => 'stock takeover',
 ];
-/** Records staff can delete themselves within the two hours, so they can also ask to delete them later. */
+/** Records staff can delete themselves before the lock, so they can also ask to delete them later. */
 const EDIT_DELETABLE = ['expense'];
+
+/** Minutes staff can change or delete what they enter (Settings → Edit lock): 15 minutes to a week. */
+function edit_lock_minutes(): int
+{
+    $s = setting('edit_lock');
+    return max(15, min(10080, (int)(is_array($s) && isset($s['minutes']) ? $s['minutes'] : EDIT_LOCK_MINUTES)));
+}
+
+/** Hours an approved edit request reopens a record for (Settings → Edit lock): 1 to 168. */
+function edit_reopen_hours(): int
+{
+    $s = setting('edit_lock');
+    return max(1, min(168, (int)(is_array($s) && isset($s['reopen_hours']) ? $s['reopen_hours'] : EDIT_REOPEN_HOURS)));
+}
+
+/** The lock time in words: "2 hours", "30 minutes", "1 hour 30 minutes". */
+function edit_lock_label(): string
+{
+    $min = edit_lock_minutes();
+    $h = intdiv($min, 60);
+    $m = $min % 60;
+    return trim(($h ? $h . ' hour' . ($h === 1 ? '' : 's') : '') . ' ' . ($m ? $m . ' minute' . ($m === 1 ? '' : 's') : ''));
+}
 
 /**
  * The record a lock is about: its owner, when it was entered, its status, a readable label and the page it opens on
@@ -104,7 +128,7 @@ function edit_reopened_until(string $type, int $id, int $uid): ?string
  */
 function edit_locked(array $rec, array $me, string $action = 'edit'): bool
 {
-    if (is_admin($me) || !$rec['entered'] || strtotime($rec['entered']) > time() - EDIT_LOCK_MINUTES * 60) {
+    if (is_admin($me) || !$rec['entered'] || strtotime($rec['entered']) > time() - edit_lock_minutes() * 60) {
         return false;
     }
     if ($action === 'delete') {
@@ -131,7 +155,7 @@ function edit_lock_info(array $rec, array $me): array
     $mine = $rec['user_id'] === (int)$me['id'];
     $locked = edit_locked($rec, $me);
     $request = $mine ? edit_request_latest($rec['type'], $rec['id'], $rec['user_id']) : null;
-    $lockAt = $rec['entered'] ? date('Y-m-d H:i:s', strtotime($rec['entered']) + EDIT_LOCK_MINUTES * 60) : null;
+    $lockAt = $rec['entered'] ? date('Y-m-d H:i:s', strtotime($rec['entered']) + edit_lock_minutes() * 60) : null;
     $closed = edit_closed($rec);
     $deleteLocked = edit_locked($rec, $me, 'delete');
     return [
@@ -169,8 +193,8 @@ function require_unlocked(string $type, int $id, array $me, string $action = 'ed
     $pending = ($info['request']['status'] ?? '') === 'pending';
     $msg = match (true) {
         $pending => 'This ' . $what . ' is locked. Your request to ' . $info['request']['action'] . ' it is waiting for an admin.',
-        $rec['user_id'] !== (int)$me['id'] => 'This ' . $what . ' was entered more than 2 hours ago, so only an admin can change it now.',
-        default => ucfirst($what) . 's can only be ' . $verb . ' within 2 hours of being entered. Ask an admin to let you ' . $action . ' this one.',
+        $rec['user_id'] !== (int)$me['id'] => 'This ' . $what . ' was entered more than ' . edit_lock_label() . ' ago, so only an admin can change it now.',
+        default => ucfirst($what) . 's can only be ' . $verb . ' within ' . edit_lock_label() . ' of being entered. Ask an admin to let you ' . $action . ' this one.',
     };
     $canAsk = $action === 'delete' ? $info['can_request_delete'] : $info['can_request'];
     json_out(['ok' => false, 'error' => $msg, 'code' => 'locked', 'locked' => ['action' => $action, 'can_request' => $canAsk] + $info], 423);
@@ -243,7 +267,7 @@ function act_edit_requests_list(array $in, array $me): void
         ];
     }, $rows);
     $pending = $admin ? (int)q("SELECT COUNT(*) FROM edit_requests WHERE status = 'pending'")->fetchColumn() : null;
-    json_out(['ok' => true, 'items' => $items, 'pending' => $pending, 'reopen_hours' => EDIT_REOPEN_HOURS]);
+    json_out(['ok' => true, 'items' => $items, 'pending' => $pending, 'reopen_hours' => edit_reopen_hours()]);
 }
 
 /** Admin: approve (reopen the record to its owner for a day, or delete it) or decline, with an optional note. */
@@ -270,7 +294,7 @@ function act_edit_request_decide(array $in, array $me): void
             fail($err . ' Decline the request instead.', 409);
         }
     }
-    $until = $approve && $r['action'] === 'edit' ? date('Y-m-d H:i:s', time() + EDIT_REOPEN_HOURS * 3600) : null;
+    $until = $approve && $r['action'] === 'edit' ? date('Y-m-d H:i:s', time() + edit_reopen_hours() * 3600) : null;
     if ($approve && $r['action'] === 'delete') {
         if ($type !== 'expense') {
             fail('Only expenses can be deleted this way.', 409);

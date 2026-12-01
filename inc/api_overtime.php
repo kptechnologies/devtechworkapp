@@ -328,7 +328,7 @@ function act_overtime_submit(array $in, array $me): void
         fail('You can only report your own overtime.', 403);
     }
     if ($c['status'] === 'submitted') {
-        require_unlocked('overtime', (int)$c['id'], $me); // an edit, two hours or more after it was sent
+        require_unlocked('overtime', (int)$c['id'], $me); // an edit after the edit lock (inc/edit_lock.php)
     }
     $out = overtime_claim_out($c, $me);
     if (!$out['can_file']) {

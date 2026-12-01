@@ -167,7 +167,7 @@
   App.toast = toast;
   App.fail = (e) => {
     if (e?.message === 'Signed out') return;
-    if (e?.data?.locked && App.onLocked) { App.onLocked(e); return; } // entered over 2 hours ago: offer to ask an admin (editlock.js)
+    if (e?.data?.locked && App.onLocked) { App.onLocked(e); return; } // locked by the edit lock: offer to ask an admin (editlock.js)
     toast(e?.message || String(e), true);
   };
 

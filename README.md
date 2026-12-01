@@ -66,13 +66,14 @@ Balances refresh on every open screen about every 10 seconds, so staff see money
 
 ## Two-hour edit lock
 
-Staff can change or delete what they enter for **2 hours**. After that, only an admin can. This applies to daily reports, expenses, overtime reports, job requests staff log, lesson plans and class logs, and stock takeover checks. It also covers removing their photos and files, including photos on job updates. Managers, sub admins and supervisors are held to the same rule; admins never are.
+Staff can change or delete what they enter for **2 hours** (change this under **Settings → Edit lock**). After that, only an admin can. This applies to daily reports, expenses, overtime reports, job requests staff log, lesson plans and class logs, and stock takeover checks. It also covers removing their photos and files, including photos on job updates. Managers, sub admins and supervisors are held to the same rule; admins never are.
 
 - A locked record shows **Ask to edit** (and **Ask to delete** on an expense) in place of Edit and Delete. Staff say what needs changing and why. Admins are notified in the app and by email.
-- Admins answer under **Edit requests** (the menu badge counts the waiting ones). **Approve** on an edit reopens the record to that staff member for 24 hours. **Approve and delete** removes the expense straight away. **Decline** leaves it locked. Either way the staff member is told, with the admin's note.
+- Admins answer under **Edit requests** (the menu badge counts the waiting ones). **Approve** on an edit reopens the record to that staff member for 24 hours (also set under Settings → Edit lock). **Approve and delete** removes the expense straight away. **Decline** leaves it locked. Either way the staff member is told, with the admin's note.
 - A record a reviewer has sent back stays open to its owner, because the reviewer asked for the change. This covers a queried expense (it can be edited but not deleted) and a returned lesson plan or class.
 - The existing rules still apply on top. A reviewed expense, a decided overtime claim, an accepted job and an approved lesson stay closed to staff, and admins can't reopen them through a request.
-- Every request and answer is kept in the `edit_requests` table and the audit log. The limits are `EDIT_LOCK_MINUTES` and `EDIT_REOPEN_HOURS` in `inc/edit_lock.php`.
+- **Settings → Edit lock** sets both times: staff can change records for 15 minutes up to a week (in steps of a quarter hour), and an approval reopens a record for 1 to 168 hours. A new lock time applies straight away, to records already entered too.
+- Every request and answer is kept in the `edit_requests` table and the audit log.
 
 ## Daily work report
 

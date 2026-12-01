@@ -243,7 +243,7 @@
     const foot = [];
     if (admin && p.status === 'submitted') foot.push('<button class="btn" data-ret="plan:' + p.id + '"><i class="ti ti-arrow-back-up"></i>Return plan</button><button class="btn primary" data-ok="plan:' + p.id + '"><i class="ti ti-check"></i>Approve plan</button>');
     if (own && p.status === 'assigned') foot.push('<button class="btn primary" id="lp-edit"><i class="ti ti-upload"></i>Prepare lesson</button>');
-    else if (own && p.status !== 'approved' && p.lock?.locked) foot.push(App.lockButton(p.lock)); // sent over 2 hours ago (editlock.js)
+    else if (own && p.status !== 'approved' && p.lock?.locked) foot.push(App.lockButton(p.lock)); // locked by the edit lock (editlock.js)
     else if (own && p.status !== 'approved') foot.push('<button class="btn" id="lp-edit"><i class="ti ti-edit"></i>' + (p.status === 'returned' ? 'Fix and resubmit' : 'Edit plan') + '</button>');
     if (own && ['submitted', 'approved'].includes(p.status)) foot.push('<button class="btn primary" id="lp-log"><i class="ti ti-plus"></i>Log classes</button>');
     if (foot.some(Boolean)) {
