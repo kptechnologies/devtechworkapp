@@ -283,6 +283,10 @@ function act_attachment_delete(array $in, array $me): void
         if (in_array($a['owner_type'], ['attend', 'attendout'], true)) {
             fail('Clock-in photos can\'t be removed.', 403);
         }
+        if ($a['owner_type'] === 'report' && str_starts_with($a['mime'], 'image/')
+            && (int)q("SELECT COUNT(*) FROM attachments WHERE owner_type = 'report' AND owner_id = ? AND mime LIKE 'image/%'", [$a['owner_id']])->fetchColumn() <= 1) {
+            fail('A daily report must keep at least one photo. To replace it, add the new photo and save the report, then remove this one.', 403);
+        }
         if ($a['owner_type'] === 'overtime'
             && !in_array(q('SELECT status FROM overtime_claims WHERE id = ?', [$a['owner_id']])->fetchColumn(), ['open', 'skipped', 'submitted'], true)) {
             fail('This overtime has been decided, so its evidence is locked.', 403);

@@ -335,14 +335,18 @@
         <div class="actions">${hadDraft ? '<button class="btn ghost sm" id="wz-clear"><i class="ti ti-eraser"></i>Start over</button>' : ''}</div></div>
       <div class="stepper" id="wz-steps"></div>
       <form class="card card-pad" id="wz-form" novalidate></form>
-      <div class="card card-pad hide" id="wz-files" style="margin-top:14px"><div class="field" style="margin:0"><div class="label">Photos and files (optional)</div>
+      <div class="card card-pad hide" id="wz-files" style="margin-top:14px"><div class="field" style="margin:0">
+        <div class="label">${id ? 'Photos and files' : 'Photos of today’s work <span class="req">*</span>'}</div>
+        ${id ? '' : '<div class="help" style="margin:-2px 0 8px">Add at least one photo: the class, the lab, the installation, or before and after a repair. You can add receipts or PDFs too.</div>'}
         ${existingFiles.length ? `<div id="wz-existing" style="margin-bottom:8px">${App.gallery(existingFiles, { removable: true })}</div>` : ''}
-        <div id="wz-upload"></div><div class="help">Lesson photos, installation work, before/after repair photos, receipts.</div></div></div>
+        <div id="wz-upload" data-field="photos"></div>${id ? '<div class="help">Lesson photos, installation work, before/after repair photos, receipts.</div>' : ''}</div></div>
       <div class="wizard-foot"><button class="btn" id="wz-back"><i class="ti ti-arrow-left"></i>Back</button>
         <span class="faint small" id="wz-saved"></span>
         <button class="btn primary" id="wz-next">Next<i class="ti ti-arrow-right"></i></button></div></div>`;
     const form = $('#wz-form', ctx.el);
     const uploader = App.uploader($('#wz-upload', ctx.el), { existing: existingFiles.length });
+    const filesCard = $('#wz-files', ctx.el);
+    $('#wz-upload', ctx.el).addEventListener('change', () => App.showErrors(filesCard, null));
     if (existingFiles.length) {
       App.bindGallery($('#wz-existing', ctx.el), () => { uploader.setExisting($$('#wz-existing .thumb', ctx.el).length); });
     }
@@ -453,6 +457,13 @@
       for (const i of steps()) {
         const e2 = validateStep(schema[i], data, legacy);
         if (Object.keys(e2).length) { go(i); App.showErrors(form, e2); toast('Some answers need attention.', true); return; }
+      }
+      // Same rule as the server: a new report needs a photo of the day's work.
+      if (!id && !uploader.files().some((f) => f.type.startsWith('image/'))) {
+        App.showErrors(filesCard, { photos: 'Add at least one photo of today’s work.' });
+        filesCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        toast('Add at least one photo of today’s work.', true);
+        return;
       }
       try {
         const r = await App.busy(e.currentTarget, () => api('report_save', { data: { id, data }, files: uploader.files() }));
