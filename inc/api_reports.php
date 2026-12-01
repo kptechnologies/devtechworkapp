@@ -129,10 +129,12 @@ function act_reports_feed(array $in, array $me): void
     $rows = q('SELECT ' . REPORT_LIST_COLS . ", r.data FROM reports r JOIN users u ON u.id = r.user_id WHERE $where
                ORDER BY r.report_date DESC, r.created_at DESC, r.id DESC LIMIT $limit", $params)->fetchAll();
     $files = attachments_for('report', array_column($rows, 'id'));
+    $handover = handover_photos(array_column($rows, 'id'));
     $deadline = (string)(pay_rules()['report_deadline'] ?? '');
     foreach ($rows as &$r) {
         $r['data'] = report_normalize(json_decode($r['data'], true) ?: []);
         $r['attachments'] = $files[(int)$r['id']] ?? [];
+        $r['handover_photos'] = $handover[(int)$r['id']] ?? [];
         $r['late'] = $deadline !== '' && $r['source'] === 'app' && strtotime($r['created_at']) > strtotime($r['report_date'] . ' ' . $deadline);
     }
     unset($r);
@@ -157,6 +159,124 @@ function act_reports_feed(array $in, array $me): void
         'truncated' => count($rows) >= $limit]);
 }
 
+/** Handover photos of reports: report id => [question id => attachment]. */
+function handover_photos(array $reportIds): array
+{
+    $out = [];
+    foreach (HANDOVER_PHOTOS as $field => $type) {
+        foreach (attachments_for($type, $reportIds) as $rid => $files) {
+            $out[$rid][$field] = end($files);
+        }
+    }
+    return $out;
+}
+
+/**
+ * Check the handover photos sent with a report: one image per question. Each is needed on a new report when
+ * the question is asked; when editing, a photo is only replaced if a new one is sent. Returns [question id => attachment type].
+ */
+function handover_uploads(array $data, ?array $existing, array &$errors): array
+{
+    $fields = report_fields();
+    $out = [];
+    foreach (HANDOVER_PHOTOS as $field => $type) {
+        if (!field_visible($fields[$field], $data)) {
+            continue;
+        }
+        $files = uploaded_files($field);
+        if (!$files) {
+            if (!$existing && !empty($fields[$field]['req'])) {
+                $errors[$field] = 'Take this photo before you send the report.';
+            }
+            continue;
+        }
+        if (count($files) > 1) {
+            $errors[$field] = 'Add one photo here.';
+        } elseif ($err = check_uploads($field, 0)) {
+            $errors[$field] = $err;
+        } elseif (!str_starts_with(upload_mime($files[0], UPLOAD_TYPES), 'image/')) {
+            $errors[$field] = 'This needs a photo, not a document.';
+        } else {
+            $out[$field] = $type;
+        }
+    }
+    return $out;
+}
+
+/**
+ * The last stock count left at a school before this report: by date, then by when it was sent.
+ * $excludeId: the report being edited, so only reports sent before it count.
+ */
+function previous_handover(string $location, string $date, int $excludeId = 0): ?array
+{
+    if ($location === '') {
+        return null;
+    }
+    $order = $excludeId ? 'AND (r.report_date < ? OR (r.report_date = ? AND r.id < ?))' : 'AND r.report_date <= ?';
+    $params = $excludeId ? [$location, $date, $date, $excludeId] : [$location, $date];
+    $r = q("SELECT r.id, r.user_id, u.name AS user_name, r.report_date, r.created_at, r.data FROM reports r JOIN users u ON u.id = r.user_id
+            WHERE r.location = ? $order AND r.data LIKE '%\"stock\":[{%'
+            ORDER BY r.report_date DESC, r.created_at DESC, r.id DESC LIMIT 1", $params)->fetch();
+    if (!$r) {
+        return null;
+    }
+    $d = json_decode($r['data'], true) ?: [];
+    return [
+        'id' => (int)$r['id'], 'user_id' => (int)$r['user_id'], 'user_name' => $r['user_name'],
+        'report_date' => $r['report_date'], 'created_at' => $r['created_at'],
+        'laptops' => ['total' => $d['laptops_total'] ?? '', 'ok' => $d['laptops_ok'] ?? '', 'faulty' => $d['laptops_faulty'] ?? ''],
+        'stock' => array_values((array)($d['stock'] ?? [])),
+        'photos' => handover_photos([(int)$r['id']])[(int)$r['id']] ?? [],
+    ];
+}
+
+/** What changed since the last handover at this school. 'short' counts the items (and laptops) there are fewer of. */
+function stock_check(array $data, ?array $prev): ?array
+{
+    if (!$prev) {
+        return null;
+    }
+    $totals = function (array $rows): array {
+        $t = [];
+        foreach ($rows as $row) {
+            $k = mb_strtolower(trim((string)($row['item'] ?? '')));
+            if ($k !== '') {
+                $t[$k] = ['item' => $row['item'], 'n' => ($t[$k]['n'] ?? 0) + (float)($row['count'] ?? 0)];
+            }
+        }
+        return $t;
+    };
+    $was = $totals($prev['stock']);
+    $now = $totals((array)$data['stock']);
+    $changes = [];
+    if (is_numeric($prev['laptops']['total']) && is_numeric($data['laptops_total'] ?? '') && (float)$prev['laptops']['total'] != (float)$data['laptops_total']) {
+        $changes[] = ['item' => 'Laptops', 'before' => 0 + $prev['laptops']['total'], 'now' => 0 + $data['laptops_total']];
+    }
+    foreach (array_keys($was + $now) as $k) {
+        $before = $was[$k]['n'] ?? 0;
+        $after = $now[$k]['n'] ?? 0;
+        if ($before != $after) {
+            $changes[] = ['item' => $now[$k]['item'] ?? $was[$k]['item'], 'before' => $before, 'now' => $after];
+        }
+    }
+    return [
+        'report_id' => $prev['id'], 'by' => $prev['user_name'], 'date' => $prev['report_date'],
+        'changes' => $changes, 'short' => count(array_filter($changes, fn($c) => $c['now'] < $c['before'])),
+    ];
+}
+
+/** The last handover at a school, for whoever is reporting from it now. Photos only for those who may see them. */
+function act_report_handover(array $in, array $me): void
+{
+    $location = str_in($in['location'] ?? '', 120);
+    $date = valid_date($in['date'] ?? null) ? $in['date'] : today();
+    $prev = previous_handover($location, $date, (int)($in['id'] ?? 0));
+    if ($prev && !can_view_handover($location, $me)) {
+        $prev['photos'] = [];
+    }
+    json_out(['ok' => true, 'handover' => $prev]);
+}
+
 function load_report(int $id, array $me): array
 {
     $r = q('SELECT r.*, u.name AS user_name, u.email AS user_email FROM reports r JOIN users u ON u.id = r.user_id WHERE r.id = ?', [$id])->fetch();
@@ -174,6 +294,7 @@ function act_report_get(array $in, array $me): void
 {
     $r = load_report((int)($in['id'] ?? 0), $me);
     $r['attachments'] = attachments_for('report', [$r['id']])[(int)$r['id']] ?? [];
+    $r['handover_photos'] = handover_photos([(int)$r['id']])[(int)$r['id']] ?? [];
     $r['expenses'] = q("SELECT id, category, amount, status, txn_date FROM wallet_txns WHERE report_id = ? ORDER BY id", [$r['id']])->fetchAll();
     json_out(['ok' => true, 'report' => $r]);
 }
@@ -182,8 +303,8 @@ function act_report_save(array $in, array $me): void
 {
     $id = (int)($in['id'] ?? 0);
     $existing = $id ? load_report($id, $me) : null;
-    $legacy = $existing && trim((string)($existing['data']['work_done'] ?? '')) === '';
-    [$data, $errors] = clean_report((array)($in['data'] ?? []), $legacy);
+    [$data, $errors] = clean_report((array)($in['data'] ?? []), $existing['data'] ?? null);
+    $handover = handover_uploads($data, $existing, $errors);
     if ($errors) {
         json_out(['ok' => false, 'error' => 'Some answers need attention.', 'fields' => $errors], 422);
     }
@@ -191,9 +312,15 @@ function act_report_save(array $in, array $me): void
     if ($err = check_uploads('files', $existingFiles)) {
         fail($err);
     }
-    // Every new report needs a photo of the day's work. Staff can't remove a report's last photo later (act_attachment_delete).
-    if (!$existing && !array_filter(uploaded_files('files'), fn($f) => str_starts_with(upload_mime($f, UPLOAD_TYPES), 'image/'))) {
+    // Every new report needs a photo of the day's work (handover photos count). Staff can't remove a report's last photo later (act_attachment_delete).
+    if (!$existing && !$handover && !array_filter(uploaded_files('files'), fn($f) => str_starts_with(upload_mime($f, UPLOAD_TYPES), 'image/'))) {
         fail('Add at least one photo of today’s work.', 422);
+    }
+    if ($data['stock']) {
+        $check = stock_check($data, previous_handover($data['location'], $data['report_date'], $id));
+        if ($check) {
+            $data['stock_check'] = $check;
+        }
     }
     $sum = report_summary($data);
     $json = json_encode($data, JSON_UNESCAPED_UNICODE);
@@ -214,6 +341,10 @@ function act_report_save(array $in, array $me): void
         $ownerId = $me['id'];
     }
     save_uploads('report', $id, $me['id']);
+    foreach ($handover as $field => $type) {
+        delete_attachments_of($type, $id); // a new photo replaces the old one
+        save_uploads($type, $id, $me['id'], $field);
+    }
     link_report_jobs($id, $ownerId, $data);
     db()->commit();
     touch_change();
@@ -240,6 +371,9 @@ function act_report_save(array $in, array $me): void
         if ($pending = count(pending_devices($data))) {
             $flags[] = $pending . ' device(s) not fixed';
         }
+        if ($short = (int)($data['stock_check']['short'] ?? 0)) {
+            $flags[] = $short . ' item(s) fewer than the last handover';
+        }
         $title = $me['name'] . ' submitted a report' . ($flags ? ' · ' . implode(', ', $flags) : '');
         $body = $sum['location'] . ' · ' . $data['report_date'];
         if (($data['achieved'] ?? '') !== '') {
@@ -258,6 +392,9 @@ function act_report_delete(array $in, array $me): void
     $r = load_report((int)($in['id'] ?? 0), $me);
     db()->beginTransaction();
     delete_attachments_of('report', (int)$r['id']);
+    foreach (HANDOVER_PHOTOS as $type) {
+        delete_attachments_of($type, (int)$r['id']);
+    }
     q('UPDATE wallet_txns SET report_id = NULL WHERE report_id = ?', [$r['id']]);
     q('DELETE FROM reports WHERE id = ?', [$r['id']]);
     audit('report_delete', 'report', (int)$r['id'], ['user' => $r['user_name'], 'date' => $r['report_date']]);
@@ -325,13 +462,17 @@ function act_reports_export(array $in, array $me): void
     header('Content-Disposition: attachment; filename="work-reports-' . today() . '.csv"');
     $out = fopen('php://output', 'w');
     fwrite($out, "\xEF\xBB\xBF");
+    $fields = array_filter($fields, fn($f) => $f['type'] !== 'photo');
     fputcsv($out, array_merge(['Timestamp', 'Email address', 'Full Name'], array_map(fn($f) => $f['label'], array_values($fields)), ['Attachments']));
     while ($r = $rows->fetch()) {
         $d = report_normalize(json_decode($r['data'], true) ?: []);
         $line = [$r['created_at'], $r['user_email'], $r['user_name']];
         foreach ($fields as $id => $f) {
             $v = $d[$id] ?? '';
-            if ($f['type'] === 'rows') {
+            if ($f['type'] === 'rows' && ($f['row_label'] ?? '') === 'item') {
+                // One line per item: "Servo motors: 6 (2 not working)"
+                $v = implode("\n", array_map(fn($x) => ($x['item'] ?? '') . ': ' . ($x['count'] ?? '') . (($x['note'] ?? '') !== '' ? ' (' . $x['note'] . ')' : ''), (array)$v));
+            } elseif ($f['type'] === 'rows') {
                 // One line per device: "Laptop LAP-014: RAM fault / upgrade; Replaced RAM [Fixed]"
                 $v = implode("\n", array_map(fn($x) => trim(($x['device'] ?? '') . ' ' . ($x['tag'] ?? '')) . ': '
                     . implode(', ', (array)($x['faults'] ?? [])) . '; ' . ($x['action'] ?? '') . ' [' . ($x['status'] ?? '') . ']', (array)$v));

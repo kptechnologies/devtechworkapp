@@ -238,6 +238,7 @@ function act_settings_get(array $in, array $me): void
         'late_grace' => late_grace(),
         'work_days' => work_days(),
         'fault_types' => fault_types(),
+        'stock_items' => stock_items(),
         'require_signoff' => setting('require_signoff') !== false,
         'pay_rules' => pay_rules(),
         'portal_visibility' => portal_visibility_company(),
@@ -351,6 +352,13 @@ function act_settings_save(array $in, array $me): void
             fail('Add at least one device with its faults.');
         }
         save_setting('fault_types', $types);
+    }
+    if (isset($in['stock_items']) && is_array($in['stock_items'])) {
+        $items = array_values(array_unique(array_filter(array_map(fn($x) => str_in($x, 80), $in['stock_items']), 'strlen')));
+        if (!$items) {
+            fail('Add at least one item for staff to count.');
+        }
+        save_setting('stock_items', array_slice($items, 0, 60));
     }
     if (isset($in['pay_rules']) && is_array($in['pay_rules'])) {
         $r = $in['pay_rules'];
