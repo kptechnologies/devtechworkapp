@@ -53,6 +53,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 } else {
     $IN = $_GET;
+    // Filters arrive packed as base64 JSON in _q (see apiUrl in assets/js/core.js), so the host's
+    // firewall doesn't mistake text like "Tenderlinks College" for a shell command and answer 406.
+    if (isset($IN['_q']) && is_string($IN['_q'])) {
+        $packed = json_decode((string)base64_decode(strtr($IN['_q'], '-_', '+/'), true), true);
+        unset($IN['_q']);
+        foreach (is_array($packed) ? $packed : [] as $k => $v) {
+            if (is_string($k) && is_scalar($v)) {
+                $IN[$k] = (string)$v;
+            }
+        }
+    }
 }
 
 $public = ['session', 'login', 'reminder_act'];

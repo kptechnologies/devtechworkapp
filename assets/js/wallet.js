@@ -531,7 +531,7 @@
       <div class="card" id="lg-list">${App.loading()}</div>`;
     const load = async () => {
       const r = await api('ledger', { query: lf });
-      $('#lg-export', ctx.el).href = 'api.php?action=ledger_export&' + new URLSearchParams(Object.entries(lf).filter(([, v]) => v)).toString();
+      $('#lg-export', ctx.el).href = App.apiUrl('ledger_export', lf);
       $('#lg-tot', ctx.el).innerHTML = [['Sent', r.totals.sent, 'in'], ['Spent', r.totals.spent, 'out'], ['Adjustments', r.totals.adjust, ''], ['Net', r.totals.sent - r.totals.spent + r.totals.adjust, '']]
         .map(([l, v, c]) => `<div class="card kpi"><div class="label">${l}</div><div class="value ${c}" style="font-size:19px">${money(v)}</div></div>`).join('');
       $('#lg-list', ctx.el).innerHTML = r.items.length ? `<div class="table-wrap desktop-only"><table class="tbl"><thead><tr><th>Date</th><th>Staff</th><th>Type</th><th>Category</th><th>Description</th><th class="r">Amount</th><th>Status</th><th></th></tr></thead><tbody>

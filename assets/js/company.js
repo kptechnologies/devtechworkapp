@@ -145,7 +145,7 @@
       let r;
       [r, projects] = await Promise.all([api('company_wallet', { query: cf }), api('projects_list').then((x) => x.items)]);
       const st = r.stats;
-      $('#cw-export', ctx.el).href = 'api.php?action=company_export&' + new URLSearchParams(Object.entries(cf).filter(([, v]) => v)).toString();
+      $('#cw-export', ctx.el).href = App.apiUrl('company_export', cf);
       $('#cw-kpi', ctx.el).innerHTML = kpi('Balance', `<span class="${st.balance < 0 ? 'bad' : ''}">${money(st.balance)}</span>`, 'Top-ups + client payments − expenses', 'building-bank', 'tone-brand', 'accent')
         + kpi('Spent today', money(st.spent_today), `${money(st.spent_week)} this week`, 'receipt', 'tone-out')
         + kpi('Spent this month', money(st.spent_month), `${money(st.topup_month)} topped up`, 'calendar-dollar', 'tone-out')

@@ -206,7 +206,7 @@
       <div id="ot-body">${App.loading()}</div>`;
     const load = async () => {
       const r = await api('overtime_list', { query: st });
-      $('#ot-export', ctx.el).href = `api.php?action=overtime_export&${new URLSearchParams(Object.entries(st).filter(([, v]) => v !== '')).toString()}`;
+      $('#ot-export', ctx.el).href = App.apiUrl('overtime_export', st);
       const T = r.totals;
       const staffRows = r.staff.map((s) => `<tr class="click" data-u="${s.user_id}"><td>${esc(s.name)}</td><td class="r num">${s.days}</td><td class="r num">${hm(s.recorded_min)}</td>
           <td class="r num hide-sm">${s.reported} <span class="faint small">(${hm(s.reported_min)})</span></td><td class="r num"><b>${hm(s.verified_min)}</b></td>

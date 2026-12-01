@@ -429,7 +429,7 @@
     const kpi = (label, value, sub, icon, tone) => `<div class="card kpi"><div class="kpi-icon ${tone}"><i class="ti ti-${icon}"></i></div><div class="label">${label}</div><div class="value">${value}</div><div class="sub">${sub}</div></div>`;
     const setExport = () => {
       const exp = $('#at-export', ctx.el);
-      if (exp) exp.href = `api.php?action=${tab === 'report' ? 'attendance_report_export' : 'attendance_export'}&` + new URLSearchParams(Object.entries(st).filter(([, v]) => v)).toString();
+      if (exp) exp.href = App.apiUrl(tab === 'report' ? 'attendance_report_export' : 'attendance_export', st);
     };
 
     const loadProblems = async () => {
@@ -671,7 +671,7 @@
       cats = r.categories;
       const catSel = $('#tl-cat', ctx.el);
       catSel.innerHTML = `<option value="">All categories</option>${cats.map((c) => `<option value="${esc(c)}" ${c === st.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}`;
-      $('#tl-export', ctx.el).href = 'api.php?action=tools_export&' + new URLSearchParams(Object.entries(st).filter(([, v]) => v)).toString();
+      $('#tl-export', ctx.el).href = App.apiUrl('tools_export', st);
       const t = r.totals;
       const issues = (+t.faulty || 0) + (+t.repair || 0);
       $('#tl-kpi', ctx.el).innerHTML = `<div class="grid g4" style="margin-bottom:14px">

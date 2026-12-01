@@ -511,7 +511,7 @@
       const items = r.items;
       $('#rp-count', ctx.el).textContent = `${items.length} report${items.length === 1 ? '' : 's'}`;
       const exp = $('#rp-export', ctx.el);
-      if (exp) exp.href = 'api.php?action=reports_export&' + new URLSearchParams(Object.entries(filterState).filter(([, v]) => v)).toString();
+      if (exp) exp.href = App.apiUrl('reports_export', filterState);
       const box = $('#rp-list', ctx.el);
       if (!items.length) { box.innerHTML = App.empty('clipboard-off', 'No reports found', 'Try changing the filters, or submit today\'s report.'); return; }
       box.innerHTML = `<div class="table-wrap desktop-only"><table class="tbl"><thead><tr>
