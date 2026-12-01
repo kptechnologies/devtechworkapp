@@ -37,6 +37,37 @@ function word_count(string $s): int
     return (int)preg_match_all("/[\\p{L}\\p{N}][\\p{L}\\p{N}'’-]*/u", $s);
 }
 
+/** Handover photos on a report, by question: each is kept as its own attachment type (at most 10 characters). */
+const HANDOVER_PHOTOS = ['photo_front' => 'ho_front', 'photo_back' => 'ho_back', 'photo_kit' => 'ho_kit'];
+
+/** Robotics and lab items staff count before leaving a school. Admins can edit this in Settings. */
+function default_stock_items(): array
+{
+    return ['Arduino Uno boards', 'Breadboards', 'Jumper wire packs', 'Arduino USB cables', 'Servo motors', 'DC motors',
+        'Motor driver boards', 'Ultrasonic sensors', 'IR / line sensors', 'Robot car kits', 'Battery packs', 'Laptop chargers'];
+}
+
+function stock_items(): array
+{
+    $s = setting('stock_items');
+    return is_array($s) && $s ? $s : default_stock_items();
+}
+
+/**
+ * Who may see a school's handover photos (they can show pupils): management, staff assigned to the school,
+ * and staff who have reported from it, so whoever takes over can see what was left.
+ */
+function can_view_handover(string $location, array $me): bool
+{
+    if (is_management($me)) {
+        return true;
+    }
+    if (in_array(mb_strtolower($location), array_map('mb_strtolower', $me['schools'] ?? []), true)) {
+        return true;
+    }
+    return (bool)q('SELECT 1 FROM reports WHERE user_id = ? AND location = ? LIMIT 1', [$me['id'], $location])->fetchColumn();
+}
+
 const DEVICE_STATUS =['Fixed', 'Partially fixed', 'Pending – needs parts', 'Pending – needs follow-up', 'Could not fix'];
 
 /** Questions from the first version of the form: still mapped on CSV import and used to read old reports. */
@@ -113,9 +144,10 @@ function report_schema(): array
         ]],
 
         ['id' => 'laptops', 'title' => 'Computer lab check', 'icon' => 'device-laptop', 'show' => $has(DUTY_CLASS), 'fields' => [
-            ['id' => 'laptops_total', 'label' => 'Total laptops available at your location today (number)', 'type' => 'number'],
-            ['id' => 'laptops_ok', 'label' => 'Number of functional laptops today (number)', 'type' => 'number'],
-            ['id' => 'laptops_faulty', 'label' => 'Number of faulty/spoiled laptops today (number)', 'type' => 'number'],
+            ['id' => 'laptops_total', 'label' => 'Total laptops available at your location today (number)', 'type' => 'number', 'req' => true, 'new_only' => true,
+                'sum' => ['laptops_ok' => 'working', 'laptops_faulty' => 'faulty'], 'help' => 'Count them before you leave. Working and faulty must add up to this total.'],
+            ['id' => 'laptops_ok', 'label' => 'Number of functional laptops today (number)', 'type' => 'number', 'req' => true, 'new_only' => true],
+            ['id' => 'laptops_faulty', 'label' => 'Number of faulty/spoiled laptops today (number)', 'type' => 'number', 'req' => true, 'new_only' => true],
             ['id' => 'faulty_details', 'label' => 'Faulty laptop details (IMPORTANT)', 'type' => 'textarea', 'req' => true, 'show' => $faulty, 'ph' => 'Laptop ID, fault, since when'],
             ['id' => 'laptop_issues', 'label' => 'Laptop/Connectivity Issues Checklist (tick all that apply)', 'type' => 'checks', 'opts' => [
                 'Laptop not charging', 'Laptop charger missing/faulty', 'Battery drains fast', 'Windows/software issue',
@@ -131,6 +163,22 @@ function report_schema(): array
                 'Software installation pending (Scratch/App Inventor/Arduino IDE/Drivers)', 'Other (state below)']],
             ['id' => 'tech_describe', 'label' => 'Describe technical issue(s) clearly (include device ID, error code, screenshots if any)', 'type' => 'textarea'],
             ['id' => 'tech_evidence', 'label' => 'Evidence link for technical issue(s) (photo/video/screenshot folder)', 'type' => 'text'],
+        ]],
+
+        // What's left at the school for whoever comes next. Photo questions are files, each kept as its own attachment type.
+        ['id' => 'handover', 'title' => 'Handover: what you’re leaving behind', 'icon' => 'package', 'show' => $has(DUTY_CLASS), 'fields' => [
+            ['id' => 'stock', 'label' => 'Count the robotics components at the school now', 'type' => 'rows', 'compact' => true, 'row_label' => 'item',
+                'req' => true, 'new_only' => true, 'add' => 'Add another item',
+                'help' => 'Count what is physically there before you leave. Enter 0 if an item isn’t there, and add a row for anything not listed.',
+                'cols' => [
+                    ['id' => 'item', 'label' => 'Item', 'type' => 'select', 'req' => true, 'opts' => '@stock'],
+                    ['id' => 'count', 'label' => 'Count', 'type' => 'number', 'req' => true],
+                    ['id' => 'note', 'label' => 'Note', 'type' => 'text', 'ph' => 'e.g. 2 not working'],
+                ]],
+            ['id' => 'photo_front', 'label' => 'Photo of the front of the class', 'type' => 'photo', 'req' => true, 'new_only' => true],
+            ['id' => 'photo_back', 'label' => 'Photo of the back of the class', 'type' => 'photo', 'req' => true, 'new_only' => true],
+            ['id' => 'photo_kit', 'label' => 'Group photo of the components you’re leaving behind', 'type' => 'photo', 'req' => true, 'new_only' => true,
+                'help' => 'Lay them out together so every item can be seen.'],
         ]],
 
         ['id' => 'classroom', 'title' => 'Google Classroom', 'icon' => 'brand-google', 'show' => $has(DUTY_GC), 'fields' => [
@@ -330,6 +378,8 @@ function report_schema_resolved(): array
             foreach ($f['cols'] ?? [] as $i => $c) {
                 if (($c['opts'] ?? null) === '@devices') {
                     $f['cols'][$i]['opts'] = array_keys(fault_types());
+                } elseif (($c['opts'] ?? null) === '@stock') {
+                    $f['cols'][$i]['opts'] = stock_items();
                 }
             }
         }
@@ -382,9 +432,11 @@ function clean_rows(array $f, $raw): array
         }
     }
     foreach ($rows as $i => $row) {
+        // Name the row by its item when it has one ("Servo motors: fill in Count").
+        $name = ($row[$f['row_label'] ?? ''] ?? '') !== '' ? $row[$f['row_label']] : 'Device ' . ($i + 1);
         foreach ($f['cols'] as $c) {
             if (!empty($c['req']) && ($row[$c['id']] === '' || $row[$c['id']] === [])) {
-                return [$rows, 'Device ' . ($i + 1) . ': fill in "' . $c['label'] . '".'];
+                return [$rows, $name . ': fill in "' . $c['label'] . '".'];
             }
         }
     }
@@ -393,9 +445,10 @@ function clean_rows(array $f, $raw): array
 
 /**
  * Validate and clean submitted report answers. Returns [cleanData, errors].
- * $legacy: editing a report sent before the work note existed, so 'new_only' questions may stay blank.
+ * $before: the saved answers when editing. A 'new_only' question that was blank then (the report was sent before
+ * it was asked) may stay blank. Photo questions are checked with the uploads, in act_report_save().
  */
-function clean_report(array $in, bool $legacy = false): array
+function clean_report(array $in, ?array $before = null): array
 {
     $out = [];
     $errors = [];
@@ -434,6 +487,9 @@ function clean_report(array $in, bool $legacy = false): array
             case 'confirm':
                 $val = ($raw && $raw !== 'false') ? ($f['text'] ?? 'Yes') : '';
                 break;
+            case 'photo':
+                $val = '';
+                break;
             default:
                 // Options aren't enforced strictly so imported/historical answers survive edits.
                 $val = str_in($raw, $f['type'] === 'textarea' ? 5000 : 1000);
@@ -447,13 +503,25 @@ function clean_report(array $in, bool $legacy = false): array
             unset($errors[$id]);
             continue;
         }
+        if ($f['type'] === 'photo') {
+            continue;
+        }
         $empty = $out[$id] === '' || $out[$id] === [];
-        $excused = $legacy && !empty($f['new_only']) && $empty;
+        $excused = $before !== null && !empty($f['new_only']) && $empty && in_array($before[$id] ?? '', ['', []], true);
         if (!empty($f['req']) && $empty && !isset($errors[$id]) && !$excused) {
-            $errors[$id] = $f['type'] === 'rows' ? 'Add at least one device.' : 'This is required.';
+            $errors[$id] = $f['type'] !== 'rows' ? 'This is required.' : (($f['row_label'] ?? '') === 'item' ? 'Add at least one item.' : 'Add at least one device.');
         }
         if (!empty($f['min_words']) && !$empty && !isset($errors[$id]) && ($n = word_count((string)$out[$id])) < $f['min_words']) {
             $errors[$id] = 'Write a bit more: at least ' . $f['min_words'] . ' words (you have ' . $n . ').';
+        }
+        // A total its parts must add up to (working + faulty laptops = total).
+        if (!empty($f['sum']) && !$empty && !isset($errors[$id])) {
+            $parts = array_map(fn($p) => $out[$p] ?? '', array_keys($f['sum']));
+            if (!in_array('', $parts, true) && array_sum($parts) != $out[$id]) {
+                $names = array_values($f['sum']);
+                $errors[$id] = ucfirst($names[0]) . ' (' . $parts[0] . ') + ' . $names[1] . ' (' . $parts[1] . ') = ' . array_sum($parts)
+                    . ', but the total is ' . $out[$id] . '. Check your count.';
+            }
         }
     }
     return [$out, $errors];

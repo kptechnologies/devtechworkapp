@@ -26,6 +26,11 @@ $managerFile = (is_management($me) && in_array($a['owner_type'], ['report', 'att
 $managerFile = $managerFile || $a['owner_type'] === 'idea';
 // Overtime evidence: every management role reviews or recommends on claims.
 $managerFile = $managerFile || (is_management($me) && $a['owner_type'] === 'overtime');
+// Handover photos (front and back of the class, components left): management, the staff at that school, and whoever sent them.
+if (in_array($a['owner_type'], HANDOVER_PHOTOS, true)) {
+    $loc = q('SELECT location FROM reports WHERE id = ?', [$a['owner_id']])->fetchColumn();
+    $managerFile = $loc !== false && can_view_handover((string)$loc, $me);
+}
 // School documents: management, and staff assigned to that school.
 if ($a['owner_type'] === 'schooldoc') {
     $school = q('SELECT c.name FROM school_docs d JOIN clients c ON c.id = d.client_id WHERE d.id = ?', [$a['owner_id']])->fetchColumn();
@@ -33,7 +38,7 @@ if ($a['owner_type'] === 'schooldoc') {
 }
 if (!is_admin($me) && !$managerFile) {
     $owner = match ($a['owner_type']) {
-        'report'  => q('SELECT user_id FROM reports WHERE id = ?', [$a['owner_id']])->fetchColumn(),
+        'report', 'ho_front', 'ho_back', 'ho_kit' => q('SELECT user_id FROM reports WHERE id = ?', [$a['owner_id']])->fetchColumn(),
         'txn'     => q('SELECT user_id FROM wallet_txns WHERE id = ?', [$a['owner_id']])->fetchColumn(),
         'request' => q('SELECT user_id FROM fund_requests WHERE id = ?', [$a['owner_id']])->fetchColumn(),
         'attend', 'attendout' => q('SELECT user_id FROM attendance WHERE id = ?', [$a['owner_id']])->fetchColumn(),

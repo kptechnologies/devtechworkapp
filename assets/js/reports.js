@@ -37,22 +37,28 @@
       const req = c.req ? ' <span class="req">*</span>' : '';
       const opts = rowColOpts(c, row).slice();
       if (c.type === 'checks') (val || []).forEach((v) => { if (!opts.includes(v)) opts.push(v); });
+      if (c.type === 'select' && val && !opts.includes(val)) opts.push(val); // an item since taken off the list
       let ctl;
-      if (c.type === 'select') ctl = `<select data-col="${c.id}">${App.opts(opts, val, { placeholder: 'Choose…' })}</select>`;
+      if (c.type === 'select') ctl = `<select data-col="${c.id}" aria-label="${esc(c.label)}">${App.opts(opts, val, { placeholder: 'Choose…' })}</select>`;
       else if (c.type === 'textarea') ctl = `<textarea data-col="${c.id}" rows="2" placeholder="${esc(c.ph || '')}">${esc(val)}</textarea>`;
-      else if (c.type === 'number') ctl = `<input type="number" data-col="${c.id}" inputmode="decimal" min="0" value="${esc(val)}" placeholder="0">`;
+      else if (c.type === 'number') ctl = `<input type="number" data-col="${c.id}" inputmode="numeric" min="0" value="${esc(val)}" placeholder="${f.compact ? esc(c.label) : '0'}" aria-label="${esc(c.label)}">`;
       else if (c.type === 'radio') ctl = `<div class="opts" data-col="${c.id}">${opts.map((o) => `<label class="opt"><input type="radio" name="${f.id}-${i}-${c.id}" value="${esc(o)}" ${o === val ? 'checked' : ''}><span>${esc(o)}</span></label>`).join('')}</div>`;
       else if (c.type === 'checks') {
         ctl = opts.length ? `<div class="opts" data-col="${c.id}">${opts.map((o) => `<label class="opt"><input type="checkbox" value="${esc(o)}" ${(val || []).includes(o) ? 'checked' : ''}><span><i class="ti ti-check" style="font-size:14px"></i>${esc(o)}</span></label>`).join('')}</div>`
           : `<div class="faint small" data-col="${c.id}">Choose the device first.</div>`;
-      } else ctl = `<input type="text" data-col="${c.id}" value="${esc(val)}" placeholder="${esc(c.ph || '')}">`;
-      return `<div class="field" data-rowcol="${c.id}"><div class="label">${esc(c.label)}${req}</div>${ctl}</div>`;
+      } else ctl = `<input type="text" data-col="${c.id}" value="${esc(val)}" placeholder="${esc(c.ph || '')}" aria-label="${esc(c.label)}">`;
+      // Compact rows (the stock count) are one line each, under a shared header.
+      return f.compact ? `<div data-rowcol="${c.id}">${ctl}</div>` : `<div class="field" data-rowcol="${c.id}"><div class="label">${esc(c.label)}${req}</div>${ctl}</div>`;
     }).join('');
+    if (f.compact) {
+      return `<div class="row-line" data-row="${i}">${cols}<button type="button" class="btn ghost sm" data-row-del="${i}" aria-label="Remove row"><i class="ti ti-x"></i></button></div>`;
+    }
     return `<div class="row-card" data-row="${i}"><div class="row-card-head"><b>${esc(row.device || 'Device')} ${i + 1}</b>
       <button type="button" class="btn ghost sm" data-row-del="${i}" aria-label="Remove"><i class="ti ti-trash"></i>Remove</button></div>${cols}</div>`;
   }
   function rowsHtml(f, rows) {
-    return `${rows.map((r, i) => rowHtml(f, r, i)).join('')}
+    const head = f.compact ? `<div class="row-line head">${f.cols.map((c) => `<span>${esc(c.label)}${c.req ? ' <span class="req">*</span>' : ''}</span>`).join('')}<span></span></div>` : '';
+    return `${head}${rows.map((r, i) => rowHtml(f, r, i)).join('')}
       <button type="button" class="btn" data-row-add="${f.id}"><i class="ti ti-plus"></i>${esc(f.add || 'Add another')}</button>`;
   }
   function readRows(box, f) {
@@ -72,7 +78,9 @@
     for (let i = 0; i < rows.length; i++) {
       for (const c of f.cols) {
         const v = rows[i][c.id];
-        if (c.req && (v === '' || v === undefined || (Array.isArray(v) && !v.length))) return `Device ${i + 1}: fill in "${c.label}".`;
+        // Name the row by its item when it has one ("Servo motors: fill in Count"), as the server does.
+        const name = (f.row_label && rows[i][f.row_label]) || `Device ${i + 1}`;
+        if (c.req && (v === '' || v === undefined || (Array.isArray(v) && !v.length))) return `${name}: fill in "${c.label}".`;
       }
     }
     return null;
@@ -183,6 +191,54 @@
   const pendingHtml = (d) => (d.finished && d.finished !== 'Yes – completed' && String(d.pending_reason ?? '').trim()
     ? `<div class="sr-pending"><i class="ti ti-hourglass"></i><div><b>Still pending:</b> ${linkify(d.pending_reason)}</div></div>` : '');
 
+  /* --------------------------------------------- handover: stock and photos */
+  const HO_PHOTOS = [['photo_front', 'Front of the class'], ['photo_back', 'Back of the class'], ['photo_kit', 'Components left behind']];
+  const hasValue = (v) => v !== '' && v !== undefined && v !== null;
+  function hoPhotosHtml(photos) {
+    const list = HO_PHOTOS.filter(([fid]) => photos?.[fid]);
+    return list.length ? `<div class="ho-photos">${list.map(([fid, label]) => {
+      const f = photos[fid];
+      return `<figure><div class="thumb" data-file="${f.id}" data-img="1" data-video="0" title="${esc(label)}">
+        <img src="file.php?id=${f.id}${f.thumb ? '&thumb=1' : ''}" alt="${esc(label)}" loading="lazy"></div><figcaption>${esc(label)}</figcaption></figure>`;
+    }).join('')}</div>` : '';
+  }
+  function stockListHtml(d) {
+    const laptops = hasValue(d.laptops_total) ? `<div class="ho-laptops"><i class="ti ti-device-laptop"></i><b>${esc(d.laptops_total)} laptops</b>${
+      hasValue(d.laptops_ok) ? ` · ${esc(d.laptops_ok)} working` : ''}${hasValue(d.laptops_faulty) ? ` · ${esc(d.laptops_faulty)} faulty` : ''}</div>` : '';
+    const rows = (d.stock || []).filter((r) => r.item);
+    return laptops + (rows.length ? `<ul class="ho-stock">${rows.map((r) => `<li><span>${esc(r.item)}</span><b class="num">${esc(r.count)}</b>${
+      r.note ? `<span class="faint small">${esc(r.note)}</span>` : ''}</li>`).join('')}</ul>` : '');
+  }
+  /** How this count compares with the last handover at the school (worked out by the server when the report was saved). */
+  function stockCheckHtml(c) {
+    if (!c) return '';
+    const fmt = (x) => `${esc(x.item)} ${esc(x.before)} → ${esc(x.now)}`;
+    const who = `${esc(c.by)}’s count on ${esc(fmtDate(c.date))}`;
+    if (!c.changes.length) return `<div class="ho-check in"><i class="ti ti-circle-check"></i><div>Matches ${who}.</div></div>`;
+    const down = c.changes.filter((x) => x.now < x.before);
+    const up = c.changes.filter((x) => x.now > x.before);
+    return `<div class="ho-check ${down.length ? 'bad' : 'info'}"><i class="ti ti-${down.length ? 'alert-triangle' : 'info-circle'}"></i><div>
+      ${down.length ? `<b>Fewer than ${who}:</b> ${down.map(fmt).join(' · ')}` : `<b>More than ${who}:</b> ${up.map(fmt).join(' · ')}`}
+      ${down.length && up.length ? `<div>More than before: ${up.map(fmt).join(' · ')}</div>` : ''}</div></div>`;
+  }
+  /** A report's handover: what was left at the school, how it compares with last time, and the photos. */
+  function handoverHtml(d, photos) {
+    if (!(d.stock || []).length && !HO_PHOTOS.some(([fid]) => photos?.[fid])) return '';
+    return `<div class="sr-sec"><div class="sr-label"><i class="ti ti-package"></i>Handover: left at the school</div>
+      ${stockCheckHtml(d.stock_check)}${stockListHtml(d)}${hoPhotosHtml(photos)}</div>`;
+  }
+  const stockPill = (d) => (d.stock_check?.short ? '<span class="pill bad" title="Fewer items than the last handover at this school"><i class="ti ti-package-off"></i>Stock short</span>' : '');
+  function lastHandoverHtml(h) {
+    if (!h) {
+      return `<div class="sr-label"><i class="ti ti-arrows-exchange"></i>Last handover here</div>
+        <p class="small muted">No earlier count at this school yet. Yours will be the first, so whoever comes next can check against it.</p>`;
+    }
+    const l = h.laptops || {};
+    return `<div class="sr-label"><i class="ti ti-arrows-exchange"></i>Last handover here</div>
+      <p class="small"><b>${esc(h.user_name)}</b> left this on ${esc(fmtDate(h.report_date))}. Check what you find against it, and say in your work note if anything is missing.</p>
+      ${stockListHtml({ laptops_total: l.total, laptops_ok: l.ok, laptops_faulty: l.faulty, stock: h.stock })}${hoPhotosHtml(h.photos)}`;
+  }
+
   /* ------------------------------------------------------ field renderer */
   function renderField(f, value) {
     const req = f.req ? ' <span class="req">*</span>' : '';
@@ -229,18 +285,23 @@
         break;
       }
       case 'rows':
-        control = `<div class="rows" data-field="${f.id}" data-rows="${f.id}">${rowsHtml(f, val && val.length ? val : [{}])}</div>`;
+        control = `<div class="rows${f.compact ? ' compact' : ''}" data-field="${f.id}" data-rows="${f.id}">${rowsHtml(f, val && val.length ? val : [{}])}</div>`;
+        break;
+      case 'photo':
+        // One camera photo; the wizard fills this box (it knows the photo taken or already saved).
+        control = `<div class="photo-slot" data-field="${f.id}" data-photo="${f.id}"></div>`;
         break;
       default:
         control = `<input type="text" id="${id}" name="${f.id}" value="${esc(val)}" placeholder="${esc(f.ph || '')}">`;
     }
-    const labelFor = ['radio', 'checks', 'confirm', 'jobs', 'rows'].includes(f.type) ? '' : ` for="${id}"`;
+    const labelFor = ['radio', 'checks', 'confirm', 'jobs', 'rows', 'photo'].includes(f.type) ? '' : ` for="${id}"`;
     return `<div class="field" data-wrap="${f.id}"><label${labelFor} class="label">${esc(f.label)}${req}</label>
       ${f.help ? `<div class="help" style="margin:-2px 0 8px">${esc(f.help)}</div>` : ''}${control}</div>`;
   }
 
   function readStep(form, sec, data) {
     sec.fields.forEach((f) => {
+      if (f.type === 'photo') return; // photos are files, kept by the wizard
       if (f.type === 'rows') { const box = $(`[data-rows="${f.id}"]`, form); if (box) data[f.id] = filledRows(readRows(box, f)); return; }
       if (f.type === 'jobs' && !$(`[data-field="${f.id}"]`, form)) return;
       if (f.type === 'checks' || f.type === 'jobs') data[f.id] = $$(`input[name="${f.id}"]:checked`, form).map((i) => i.value);
@@ -250,23 +311,41 @@
     });
   }
 
-  /** legacy: editing a report sent before the work note existed, so 'new_only' questions may stay blank. */
-  function validateStep(sec, data, legacy = false) {
+  const isBlank = (v) => v === '' || v === undefined || v === null || (Array.isArray(v) && !v.length);
+  /**
+   * before: the saved answers when editing. A 'new_only' question that was blank then (the report was sent
+   * before it was asked) may stay blank, as on the server. photo(id): whether a photo question has a photo.
+   */
+  function validateStep(sec, data, { before = null, photo = () => false } = {}) {
     const errs = {};
     if (!secVisible(sec, data)) return errs;
     sec.fields.forEach((f) => {
       if (!visible(f, data)) return;
       const v = data[f.id];
-      const empty = v === '' || v === undefined || v === null || (Array.isArray(v) && !v.length);
+      const empty = isBlank(v);
+      const excused = before && f.new_only && empty && isBlank(before[f.id]);
+      if (f.type === 'photo') {
+        // Needed on a new report; when editing, the saved photo stays unless a new one is taken.
+        if (f.req && !before && !photo(f.id)) errs[f.id] = 'Take this photo before you send the report.';
+        return;
+      }
       if (f.type === 'rows') {
-        const e = empty ? (f.req ? 'Add at least one device.' : null) : rowErrors(f, v);
+        const e = empty ? (f.req && !excused ? (f.row_label === 'item' ? 'Add at least one item.' : 'Add at least one device.') : null) : rowErrors(f, v);
         if (e) errs[f.id] = e;
         return;
       }
-      const excused = legacy && f.new_only && empty;
       if (f.req && empty && !excused) errs[f.id] = f.type === 'confirm' ? 'Tick to confirm.' : 'This is required.';
       else if (f.type === 'number' && !empty && (isNaN(v) || Number(v) < 0)) errs[f.id] = 'Enter a number (0 or more).';
       else if (f.min_words && !empty && wordCount(v) < f.min_words) errs[f.id] = `Write a bit more: at least ${f.min_words} words (you have ${wordCount(v)}).`;
+      else if (f.sum && !empty) {
+        // A total its parts must add up to (working + faulty laptops = total), as on the server.
+        const parts = Object.keys(f.sum).map((p) => data[p]);
+        const names = Object.values(f.sum);
+        const total = parts.reduce((a, b) => a + Number(b), 0);
+        if (parts.every((x) => !isBlank(x) && !isNaN(x)) && total !== Number(v)) {
+          errs[f.id] = `${names[0][0].toUpperCase() + names[0].slice(1)} (${parts[0]}) + ${names[1]} (${parts[1]}) = ${total}, but the total is ${v}. Check your count.`;
+        }
+      }
     });
     return errs;
   }
@@ -280,11 +359,13 @@
     const draftKey = `dt-draft-${App.user.id}`;
     let data = {};
     let existingFiles = [];
+    let existingPhotos = {}; // handover photos already saved, by question
     let owner = App.user;
     if (id) {
       const r = (await api('report_get', { query: { id } })).report;
       data = r.data;
       existingFiles = r.attachments;
+      existingPhotos = Array.isArray(r.handover_photos) ? {} : (r.handover_photos || {});
       owner = { name: r.user_name, email: r.user_email };
     } else {
       data = App.store.get(draftKey, null) || {};
@@ -322,8 +403,10 @@
         if (tagged.size && !data.jobs_worked?.length) data.jobs_worked = App.myJobs.filter((j) => tagged.has(j.id)).map((j) => `${j.ref} · ${j.title}`);
       } catch { /* optional */ }
     }
-    // Reports sent before the work note existed can be edited without writing one now.
-    const legacy = !!id && !String(data.work_done ?? '').trim();
+    // When editing, the saved answers decide which newer questions may stay blank (the report was sent before they were asked).
+    const before = id ? JSON.parse(JSON.stringify(data)) : null;
+    const slotPhotos = {}; // handover photos taken now, by question
+    const vopts = { before, photo: (fid) => !!slotPhotos[fid] || !!existingPhotos[fid] };
     let step = 0;
     const hadDraft = !id && App.store.get(draftKey, null);
     const steps = () => schema.map((s, i) => i).filter((i) => secVisible(schema[i], data));
@@ -381,6 +464,50 @@
         ${sec.fields.map((f) => renderField(f, data[f.id])).join('')}`;
       applyVisibility();
       renderStepper();
+      if (sec.id === 'handover') setupHandover();
+    }
+
+    /* Handover step: the last count left at this school, the list to count, and the three photos. */
+    const hoCache = {};
+    async function lastHandover() {
+      const key = `${data.location}|${data.report_date}`;
+      if (!(key in hoCache)) {
+        try { hoCache[key] = (await api('report_handover', { query: { location: data.location, date: data.report_date, id: id || '' } })).handover; } catch { hoCache[key] = null; }
+      }
+      return hoCache[key];
+    }
+    function paintPhotos() {
+      $$('[data-photo]', form).forEach((box) => {
+        const fid = box.dataset.photo;
+        const saved = existingPhotos[fid];
+        const src = slotPhotos[fid] ? URL.createObjectURL(slotPhotos[fid]) : saved ? `file.php?id=${saved.id}${saved.thumb ? '&thumb=1' : ''}` : '';
+        // capture opens the camera on phones, so the photo is taken there and then.
+        box.innerHTML = `${src ? `<img class="photo-prev" src="${src}" alt="">` : ''}
+          <label class="btn${src ? '' : ' primary'}"><input type="file" accept="image/*" capture="environment" class="sr" data-photo-input="${fid}">
+            <i class="ti ti-camera"></i>${src ? 'Retake photo' : 'Take photo'}</label>`;
+      });
+    }
+    async function setupHandover() {
+      paintPhotos();
+      const stockField = schema[step].fields.find((f) => f.id === 'stock');
+      const box = $('[data-rows="stock"]', form);
+      const listed = stockField.cols.find((c) => c.id === 'item').opts || [];
+      // Every item is listed with a blank count, so each one has to be counted (0 if it isn't there).
+      const blankList = (items) => items.map((item) => ({ item, count: '', note: '' }));
+      const untouched = () => !(data.stock || []).some((r) => !isBlank(r.count) || r.note);
+      if (!id && !data.stock?.length) rerenderRows(stockField, box, blankList(listed));
+      const panel = document.createElement('div');
+      panel.className = 'ho-box';
+      panel.innerHTML = '<p class="faint small">Looking for the last handover at this school…</p>';
+      $('.step-title', form).after(panel);
+      const h = await lastHandover();
+      if (!panel.isConnected) return; // moved to another step
+      panel.innerHTML = lastHandoverHtml(h);
+      App.bindGallery(panel);
+      // Start from the items left here last time (plus anything new on the list), unless counting has begun.
+      if (!id && h?.stock?.length && untouched() && box.isConnected) {
+        rerenderRows(stockField, box, blankList([...new Set([...h.stock.map((r) => r.item), ...listed])]));
+      }
     }
 
     function rerenderRows(f, box, rows) {
@@ -403,7 +530,20 @@
       saveDraft();
     };
     form.addEventListener('input', onEdit);
-    form.addEventListener('change', (e) => {
+    form.addEventListener('change', async (e) => {
+      const shot = e.target.closest('[data-photo-input]');
+      if (shot) {
+        const file = shot.files[0];
+        if (!file) return;
+        if (!file.type.startsWith('image/')) { toast('This needs a photo.', true); return; }
+        const fid = shot.dataset.photoInput;
+        slotPhotos[fid] = await App.compressImage(file);
+        const wrap = $(`[data-wrap="${fid}"]`, form);
+        wrap?.classList.remove('invalid');
+        wrap?.querySelector('.err')?.remove();
+        paintPhotos();
+        return;
+      }
       onEdit(e);
       // Each device type has its own fault list.
       if (e.target.matches('[data-col="device"]')) {
@@ -436,7 +576,7 @@
       readStep(form, schema[step], data);
       if (target > step) {
         for (const i of steps().filter((x) => x >= step && x < target)) {
-          const errs = validateStep(schema[i], data, legacy);
+          const errs = validateStep(schema[i], data, vopts);
           if (Object.keys(errs).length) { if (i !== step) go(i); App.showErrors(form, errs); return; }
         }
       }
@@ -451,22 +591,24 @@
     $('#wz-next', ctx.el).addEventListener('click', async (e) => {
       e.preventDefault();
       readStep(form, schema[step], data);
-      const errs = validateStep(schema[step], data, legacy);
+      const errs = validateStep(schema[step], data, vopts);
       if (Object.keys(errs).length) { App.showErrors(form, errs); toast('Fill in the highlighted questions.', true); return; }
       if (!isLast()) { move(1); return; }
       for (const i of steps()) {
-        const e2 = validateStep(schema[i], data, legacy);
+        const e2 = validateStep(schema[i], data, vopts);
         if (Object.keys(e2).length) { go(i); App.showErrors(form, e2); toast('Some answers need attention.', true); return; }
       }
       // Same rule as the server: a new report needs a photo of the day's work.
-      if (!id && !uploader.files().some((f) => f.type.startsWith('image/'))) {
+      // Handover photos taken on a lesson day count; they're only sent for steps the report still asks.
+      const shots = Object.entries(slotPhotos).filter(([fid]) => steps().some((i) => schema[i].fields.some((f) => f.id === fid)));
+      if (!id && !shots.length && !uploader.files().some((f) => f.type.startsWith('image/'))) {
         App.showErrors(filesCard, { photos: 'Add at least one photo of today’s work.' });
         filesCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
         toast('Add at least one photo of today’s work.', true);
         return;
       }
       try {
-        const r = await App.busy(e.currentTarget, () => api('report_save', { data: { id, data }, files: uploader.files() }));
+        const r = await App.busy(e.currentTarget, () => api('report_save', { data: { id, data }, files: [...uploader.files(), ...shots.map(([field, file]) => ({ field, file }))] }));
         submitted = true;
         if (!id) App.store.del(draftKey);
         toast(id ? 'Report updated' : 'Report submitted');
@@ -511,7 +653,7 @@
       const items = r.items;
       $('#rp-count', ctx.el).textContent = `${items.length} report${items.length === 1 ? '' : 's'}`;
       const exp = $('#rp-export', ctx.el);
-      if (exp) exp.href = 'api.php?action=reports_export&' + new URLSearchParams(Object.entries(filterState).filter(([, v]) => v)).toString();
+      if (exp) exp.href = App.apiUrl('reports_export', filterState);
       const box = $('#rp-list', ctx.el);
       if (!items.length) { box.innerHTML = App.empty('clipboard-off', 'No reports found', 'Try changing the filters, or submit today\'s report.'); return; }
       box.innerHTML = `<div class="table-wrap desktop-only"><table class="tbl"><thead><tr>
@@ -557,7 +699,8 @@
     const d = r.data || {};
     const links = reportLinks(d);
     // The work note is shown first, so it's left out of the question list below.
-    const secs = App.cfg.schema.filter((sec) => sec.id !== 'note').map((sec) => {
+    // The work note and the handover are shown first, so they're left out of the question list below.
+    const secs = App.cfg.schema.filter((sec) => sec.id !== 'note' && sec.id !== 'handover').map((sec) => {
       // Field-level conditions only: older reports may hold answers for sections their duties no longer switch on.
       const rows = sec.fields.filter((f) => visible(f, d)).map((f) => {
         let v = d[f.id];
@@ -581,17 +724,19 @@
     const canEdit = admin || r.user_id == App.user.id;
     $('.drawer-head h2', el).textContent = `${r.user_name} · ${fmtDate(r.report_date)}`;
     $('.drawer-body', el).innerHTML = `
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">${App.finishedPill(r.finished)}${flags(r)}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">${App.finishedPill(r.finished)}${flags(r)}${stockPill(d)}
         ${r.issues_closed == 1 ? '<span class="pill in"><i class="ti ti-check"></i>Handled</span>' : ''}</div>
       <dl class="kv" style="margin-bottom:6px"><dt>School</dt><dd>${esc(r.location)}</dd><dt>Did today</dt><dd>${esc(r.work_type)}</dd>
         <dt>Hours</dt><dd>${esc(d.check_in || '—')} – ${esc(d.check_out || '—')}</dd>
         <dt>Submitted</dt><dd>${esc(fmtDateTime(r.created_at))}${r.updated_at ? ` · edited ${esc(fmtDateTime(r.updated_at))}` : ''}</dd></dl>
       <div class="sr-notebox" style="margin-top:18px">${noteHtml(d, { highlights: false })}</div>
+      <div id="rd-handover">${handoverHtml(d, r.handover_photos)}</div>
       <div class="sec-title">Photos and files</div><div id="rd-files">${App.gallery(r.attachments, { removable: canEdit })}</div>
       ${links.length ? `<div class="sec-title">Links (${links.length})</div>${linksHtml(links)}` : ''}
       ${r.expenses?.length ? `<div class="sec-title">Linked expenses</div>${r.expenses.map((x) => `<a class="li" href="#/txn/${x.id}" style="padding:8px 0;text-decoration:none;color:inherit"><div class="main-col"><div class="t">${esc(x.category)}</div><div class="s">${esc(fmtDate(x.txn_date))}</div></div><span class="amt out">${App.money(x.amount)}</span></a>`).join('')}` : ''}
       ${secs}${extra}`;
     App.bindGallery($('#rd-files', el));
+    App.bindGallery($('#rd-handover', el));
     const foot = document.createElement('div');
     foot.className = 'drawer-foot';
     foot.innerHTML = `${admin ? `${isAdmin() ? '<button class="btn danger" id="rd-del"><i class="ti ti-trash"></i>Delete</button>' : ''}
@@ -618,9 +763,9 @@
     return `<article class="card sr-card">
       <header class="sr-head"><div class="avatar">${esc(App.initials(r.user_name))}</div>
         <div class="main-col"><a class="t" href="#/staff/${r.user_id}">${esc(r.user_name)}</a><div class="s">${meta}</div></div>
-        <div class="sr-pills">${App.finishedPill(r.finished)}${flags(r)}${r.late ? '<span class="pill out" title="Sent after the daily deadline">Late</span>' : ''}</div></header>
+        <div class="sr-pills">${App.finishedPill(r.finished)}${flags(r)}${stockPill(d)}${r.late ? '<span class="pill out" title="Sent after the daily deadline">Late</span>' : ''}</div></header>
       ${facts.length ? `<div class="chips sr-facts">${facts.map(([i, t]) => `<span class="pill"><i class="ti ti-${i}"></i>${esc(t)}</span>`).join('')}</div>` : ''}
-      ${noteHtml(d)}${pendingHtml(d)}
+      ${noteHtml(d)}${pendingHtml(d)}<div class="sr-ho">${handoverHtml(d, r.handover_photos)}</div>
       ${r.attachments.length ? `<div class="sr-sec"><div class="sr-label">Photos and files (${r.attachments.length})</div><div class="sr-gal">${App.gallery(r.attachments)}</div></div>` : ''}
       ${links.length ? `<div class="sr-sec"><div class="sr-label">Links (${links.length})</div>${linksHtml(links)}</div>` : ''}
       <footer class="sr-foot"><span class="faint small">Sent ${esc(fmtDateTime(r.created_at))}${r.updated_at ? ' · edited' : ''}</span>
@@ -678,7 +823,7 @@
               ${missing.map((s) => `<a class="pill bad" href="#/staff/${s.id}">${esc(s.name)}</a>`).join('')}</div>` : ''}
             <div class="sr-list">${items.map(feedCard).join('')}</div></section>`;
         }).join('')}</div>`;
-      $$('.sr-gal', box).forEach((g) => App.bindGallery(g));
+      $$('.sr-gal, .sr-ho', box).forEach((g) => App.bindGallery(g));
       $$('[data-open]', box).forEach((b) => b.addEventListener('click', () => openReport(+b.dataset.open)));
     };
 
@@ -724,7 +869,7 @@
           <div class="s sr-clamp">${text}</div>
           ${imgs.length || nLinks ? `<div class="sr-mini">${imgs.slice(0, 4).map((f) => `<img src="file.php?id=${f.id}${f.thumb ? '&thumb=1' : ''}" alt="" loading="lazy">`).join('')}
             ${imgs.length > 4 ? `<span class="faint small">+${imgs.length - 4}</span>` : ''}${nLinks ? `<span class="faint small"><i class="ti ti-link"></i>${nLinks}</span>` : ''}</div>` : ''}</div>
-        ${App.finishedPill(x.finished)}</li>`;
+        ${stockPill(d)}${App.finishedPill(x.finished)}</li>`;
     }).join('')}</ul>`;
     $$('[data-report]', box).forEach((li) => li.addEventListener('click', () => openReport(+li.dataset.report)));
   };

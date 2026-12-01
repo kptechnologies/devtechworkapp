@@ -87,15 +87,25 @@
   Object.assign(App, { $, $$, esc, money, moneyShort, fmtDate, fmtDateTime, ago, initials, isAdmin, isSubAdmin, isManagement, canApproveTime, canReviewMoney, canManageAccounts, canIssueQueries, roleLabel, ROLE_LABELS, addDays, iso8601, parseDate, debounce, store, statusPill, catIcon, txnTone, STATUS });
 
   /* ---------------------------------------------------------------- API */
+  // The web host's firewall (ModSecurity) blocks URLs whose values look like shell commands. For example
+  // "Tenderlinks College" contains "links College", and links is a text web browser. So filters are not
+  // sent as plain text: they travel packed into one base64 value, _q, which api.php unpacks.
+  function apiUrl(action, query = null) {
+    let url = `api.php?action=${encodeURIComponent(action)}`;
+    const vals = {};
+    Object.entries(query || {}).forEach(([k, v]) => { if (v !== '' && v !== null && v !== undefined) vals[k] = String(v); });
+    if (Object.keys(vals).length) {
+      let bin = '';
+      new TextEncoder().encode(JSON.stringify(vals)).forEach((b) => { bin += String.fromCharCode(b); });
+      url += '&_q=' + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+    return url;
+  }
+  App.apiUrl = apiUrl;
+
   async function api(action, { data = null, files = null, query = null, method = null, retry = true } = {}) {
     const isPost = method === 'POST' || data !== null || files !== null;
-    let url = `api.php?action=${encodeURIComponent(action)}`;
-    if (query) {
-      const q = new URLSearchParams();
-      Object.entries(query).forEach(([k, v]) => { if (v !== '' && v !== null && v !== undefined) q.set(k, v); });
-      const s = q.toString();
-      if (s) url += '&' + s;
-    }
+    const url = apiUrl(action, query);
     const opts = { method: isPost ? 'POST' : 'GET', credentials: 'same-origin', headers: { 'X-CSRF-Token': App.csrf } };
     if (isPost) {
       if (files && files.length) {
@@ -117,7 +127,9 @@
       throw err;
     }
     let body = null;
-    try { body = await res.json(); } catch { body = { ok: false, error: `Server returned ${res.status}.` }; }
+    try { body = await res.json(); } catch {
+      body = { ok: false, error: res.status === 406 ? 'The web host\'s firewall blocked this request. Try different words, or tell the admin.' : `Server returned ${res.status}.` };
+    }
     if (res.status === 419 && retry) {
       await refreshSession();
       return api(action, { data, files, query, method, retry: false });

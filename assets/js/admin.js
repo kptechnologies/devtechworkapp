@@ -509,6 +509,11 @@
           <div class="field"><label for="se-ft">Devices and faults</label><textarea id="se-ft" name="fault_types" rows="10">${esc(Object.entries(s.fault_types || {}).map(([dev, list]) => `${dev}: ${list.join('; ')}`).join('\n'))}</textarea>
             <div class="help">One device per line: <b>Device: fault; fault; fault</b>.</div></div>
           <button class="btn primary" type="submit">Save faults</button></form>
+        <form class="card card-pad" id="se-stock"><h3 style="margin-bottom:4px">Handover stock list</h3>
+          <p class="muted small" style="margin-bottom:14px">The robotics components and lab items staff count before leaving a school on a lesson day. They can add a row for anything not listed.</p>
+          <div class="field"><label for="se-st">Items to count</label><textarea id="se-st" name="stock_items" rows="10">${esc((s.stock_items || []).join('\n'))}</textarea>
+            <div class="help">One item per line, e.g. <b>Arduino Uno boards</b>.</div></div>
+          <button class="btn primary" type="submit">Save stock list</button></form>
       </div>`;
     $('#se-att', ctx.el).addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -565,6 +570,15 @@
         await App.busy(e.submitter, () => api('settings_save', { data: { fault_types: types } }));
         App.cfg = (await api('session')).config;
         toast('Fault list saved');
+      } catch (err) { App.fail(err); }
+    });
+    $('#se-stock', ctx.el).addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const items = App.formData(e.target).stock_items.split('\n').map((x) => x.trim()).filter(Boolean);
+      try {
+        await App.busy(e.submitter, () => api('settings_save', { data: { stock_items: items } }));
+        App.cfg = (await api('session')).config;
+        toast('Stock list saved');
       } catch (err) { App.fail(err); }
     });
     $('#se-co', ctx.el).addEventListener('submit', async (e) => {

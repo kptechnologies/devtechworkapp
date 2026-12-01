@@ -209,7 +209,7 @@
         el.textContent = n ? ` ${n}` : '';
       });
       const exp = $('#jb-export', ctx.el);
-      if (exp) exp.href = 'api.php?action=jobs_export&' + new URLSearchParams(Object.entries(state).filter(([, v]) => v)).toString();
+      if (exp) exp.href = App.apiUrl('jobs_export', state);
       const box = $('#jb-list', ctx.el);
       if (!r.items.length) {
         box.innerHTML = App.empty('clipboard-list', 'No jobs here', admin ? 'Create a job and assign it to staff.' : 'Jobs your admin assigns to you show up here.');

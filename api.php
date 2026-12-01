@@ -53,10 +53,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 } else {
     $IN = $_GET;
+    // Filters arrive packed as base64 JSON in _q (see apiUrl in assets/js/core.js), so the host's
+    // firewall doesn't mistake text like "Tenderlinks College" for a shell command and answer 406.
+    if (isset($IN['_q']) && is_string($IN['_q'])) {
+        $packed = json_decode((string)base64_decode(strtr($IN['_q'], '-_', '+/'), true), true);
+        unset($IN['_q']);
+        foreach (is_array($packed) ? $packed : [] as $k => $v) {
+            if (is_string($k) && is_scalar($v)) {
+                $IN[$k] = (string)$v;
+            }
+        }
+    }
 }
 
 $public = ['session', 'login', 'reminder_act'];
-$getAllowed = ['session', 'pulse', 'statement_ack_pending', 'statement_acks', 'home', 'notifications', 'reports_list', 'reports_feed', 'report_get', 'issues', 'wallet', 'txn_get',
+$getAllowed = ['session', 'pulse', 'statement_ack_pending', 'statement_acks', 'home', 'notifications', 'reports_list', 'reports_feed', 'report_get', 'report_handover', 'issues', 'wallet', 'txn_get',
     'ledger', 'balances', 'requests_list', 'dashboard', 'users_list', 'settings_get', 'reports_export', 'ledger_export',
     'jobs_list', 'job_get', 'jobs_export', 'jobs_due', 'staff_profile', 'tools_list', 'tools_export', 'tool_get', 'attendance_today', 'attendance_list', 'attendance_export',
     'attendance_report', 'attendance_report_export', 'clients_list', 'client_get', 'payroll_list', 'payroll_detail', 'payroll_export',
@@ -286,6 +297,9 @@ function act_attachment_delete(array $in, array $me): void
         if ($a['owner_type'] === 'report' && str_starts_with($a['mime'], 'image/')
             && (int)q("SELECT COUNT(*) FROM attachments WHERE owner_type = 'report' AND owner_id = ? AND mime LIKE 'image/%'", [$a['owner_id']])->fetchColumn() <= 1) {
             fail('A daily report must keep at least one photo. To replace it, add the new photo and save the report, then remove this one.', 403);
+        }
+        if (in_array($a['owner_type'], HANDOVER_PHOTOS, true)) {
+            fail('Handover photos can\'t be removed. To change one, edit the report and take a new photo.', 403);
         }
         if ($a['owner_type'] === 'overtime'
             && !in_array(q('SELECT status FROM overtime_claims WHERE id = ?', [$a['owner_id']])->fetchColumn(), ['open', 'skipped', 'submitted'], true)) {

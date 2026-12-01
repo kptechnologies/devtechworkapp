@@ -606,3 +606,33 @@ a.link-chip:hover { border-color: var(--brand); color: var(--brand-text); }
   .sr-head { flex-wrap: wrap; }
   .sr-pills { width: 100%; justify-content: flex-start; }
 }
+
+/* Handover: stock count rows, camera photo boxes, and the handover shown on reports */
+.rows.compact { display: grid; gap: 6px; }
+.row-line { display: grid; grid-template-columns: minmax(0, 1.4fr) 90px minmax(0, 1fr) 34px; gap: 6px; align-items: center; }
+.row-line.head { font-size: 12px; color: var(--text-2); font-weight: 500; }
+.row-line select, .row-line input { width: 100%; min-width: 0; }
+.rows.compact > [data-row-add] { justify-self: start; margin-top: 4px; }
+.photo-slot { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.photo-prev { width: 120px; height: 120px; object-fit: cover; border-radius: 10px; border: 1px solid var(--border); }
+.ho-box { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin-bottom: 18px; }
+.ho-box p { margin: 0 0 8px; }
+.ho-laptops { display: flex; gap: 6px; align-items: center; font-size: 13.5px; margin: 6px 0; }
+.ho-stock { list-style: none; margin: 6px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 4px 18px; }
+.ho-stock li { display: flex; gap: 8px; align-items: baseline; font-size: 13.5px; padding: 3px 0; border-bottom: 1px dashed var(--border); flex-wrap: wrap; }
+.ho-stock li > span:first-child { flex: 1; }
+.ho-photos { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.ho-photos figure { margin: 0; display: grid; gap: 4px; }
+.ho-photos .thumb { width: 132px; height: 132px; }
+.ho-photos figcaption { font-size: 12px; color: var(--text-2); text-align: center; }
+.ho-check { display: flex; gap: 8px; border-radius: 8px; padding: 9px 12px; font-size: 13.5px; margin-bottom: 8px; }
+.ho-check.bad { background: var(--bad-soft); color: var(--bad); }
+.ho-check.info { background: var(--info-soft); color: var(--info); }
+.ho-check.in { background: var(--in-soft); color: var(--in); }
+@media (max-width: 640px) {
+  .row-line { grid-template-columns: minmax(0, 1fr) 70px 34px; }
+  .row-line > [data-rowcol="note"] { grid-column: 1 / 3; }
+  .row-line.head > span:nth-child(3) { display: none; }
+  .ho-photos figure { width: calc(33.3% - 7px); }
+  .ho-photos .thumb { width: 100%; height: auto; aspect-ratio: 1; }
+}
