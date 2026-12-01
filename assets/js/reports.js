@@ -227,7 +227,8 @@
     return `<div class="sr-sec"><div class="sr-label"><i class="ti ti-package"></i>Handover: left at the school</div>
       ${stockCheckHtml(d.stock_check)}${stockListHtml(d)}${hoPhotosHtml(photos)}</div>`;
   }
-  const stockPill = (d) => (d.stock_check?.short ? '<span class="pill bad" title="Fewer items than the last handover at this school"><i class="ti ti-package-off"></i>Stock short</span>' : '');
+  /** n: how many items are fewer than the last handover (a report's stock_check.short, or stock_short in lists). */
+  const stockPill = (n) => (+n > 0 ? `<span class="pill bad" title="${+n} item${+n === 1 ? '' : 's'} fewer than the last handover at this school"><i class="ti ti-package-off"></i>Stock short</span>` : '');
   Object.assign(App, { stockListHtml, hoPhotosHtml }); // the School stock page (inventory.js) shows counts the same way
   function lastHandoverHtml(h) {
     if (!h) {
@@ -663,12 +664,12 @@
             ${admin ? `<td>${esc(x.user_name)}</td>` : ''}<td>${esc(x.location)}</td><td class="ellipsis">${esc(x.work_type)}</td>
             <td>${App.finishedPill(x.finished)}</td><td class="r num">${x.classes_taught || ''}</td>
             <td class="r num ${x.laptops_faulty > 0 ? 'bad' : ''}">${x.laptops_faulty || ''}</td>
-            <td>${flags(x)}</td><td class="faint">${x.files ? `<i class="ti ti-paperclip"></i>${x.files}` : ''}</td></tr>`).join('')}
+            <td>${flags(x)} ${stockPill(x.stock_short)}</td><td class="faint">${x.files ? `<i class="ti ti-paperclip"></i>${x.files}` : ''}</td></tr>`).join('')}
           </tbody></table></div>
         <ul class="list mobile-only">${items.map((x) => `<li class="li" data-id="${x.id}">
-          <div class="li-icon tone-brand"><i class="ti ti-clipboard-text"></i></div>
+          <div class="li-icon ${+x.stock_short ? 'tone-bad' : 'tone-brand'}"><i class="ti ti-${+x.stock_short ? 'package-off' : 'clipboard-text'}"></i></div>
           <div class="main-col"><div class="t">${admin ? esc(x.user_name) + ' · ' : ''}${esc(fmtDate(x.report_date))}</div>
-          <div class="s">${esc(x.location)} · ${esc(x.work_type)}</div></div>${App.finishedPill(x.finished)}</li>`).join('')}</ul>`;
+          <div class="s">${+x.stock_short ? '<b class="bad">Stock short</b> · ' : ''}${esc(x.location)} · ${esc(x.work_type)}</div></div>${App.finishedPill(x.finished)}</li>`).join('')}</ul>`;
       $$('[data-id]', box).forEach((row) => row.addEventListener('click', () => openReport(+row.dataset.id)));
     };
     $('#rp-filters', ctx.el).addEventListener('input', App.debounce((e) => {
@@ -725,7 +726,7 @@
     const canEdit = admin || r.user_id == App.user.id;
     $('.drawer-head h2', el).textContent = `${r.user_name} · ${fmtDate(r.report_date)}`;
     $('.drawer-body', el).innerHTML = `
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">${App.finishedPill(r.finished)}${flags(r)}${stockPill(d)}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">${App.finishedPill(r.finished)}${flags(r)}${stockPill(d.stock_check?.short)}
         ${r.issues_closed == 1 ? '<span class="pill in"><i class="ti ti-check"></i>Handled</span>' : ''}</div>
       <dl class="kv" style="margin-bottom:6px"><dt>School</dt><dd>${esc(r.location)}</dd><dt>Did today</dt><dd>${esc(r.work_type)}</dd>
         <dt>Hours</dt><dd>${esc(d.check_in || '—')} – ${esc(d.check_out || '—')}</dd>
@@ -764,7 +765,7 @@
     return `<article class="card sr-card">
       <header class="sr-head"><div class="avatar">${esc(App.initials(r.user_name))}</div>
         <div class="main-col"><a class="t" href="#/staff/${r.user_id}">${esc(r.user_name)}</a><div class="s">${meta}</div></div>
-        <div class="sr-pills">${App.finishedPill(r.finished)}${flags(r)}${stockPill(d)}${r.late ? '<span class="pill out" title="Sent after the daily deadline">Late</span>' : ''}</div></header>
+        <div class="sr-pills">${App.finishedPill(r.finished)}${flags(r)}${stockPill(d.stock_check?.short)}${r.late ? '<span class="pill out" title="Sent after the daily deadline">Late</span>' : ''}</div></header>
       ${facts.length ? `<div class="chips sr-facts">${facts.map(([i, t]) => `<span class="pill"><i class="ti ti-${i}"></i>${esc(t)}</span>`).join('')}</div>` : ''}
       ${noteHtml(d)}${pendingHtml(d)}<div class="sr-ho">${handoverHtml(d, r.handover_photos)}</div>
       ${r.attachments.length ? `<div class="sr-sec"><div class="sr-label">Photos and files (${r.attachments.length})</div><div class="sr-gal">${App.gallery(r.attachments)}</div></div>` : ''}
@@ -870,7 +871,7 @@
           <div class="s sr-clamp">${text}</div>
           ${imgs.length || nLinks ? `<div class="sr-mini">${imgs.slice(0, 4).map((f) => `<img src="file.php?id=${f.id}${f.thumb ? '&thumb=1' : ''}" alt="" loading="lazy">`).join('')}
             ${imgs.length > 4 ? `<span class="faint small">+${imgs.length - 4}</span>` : ''}${nLinks ? `<span class="faint small"><i class="ti ti-link"></i>${nLinks}</span>` : ''}</div>` : ''}</div>
-        ${stockPill(d)}${App.finishedPill(x.finished)}</li>`;
+        ${stockPill(d.stock_check?.short)}${App.finishedPill(x.finished)}</li>`;
     }).join('')}</ul>`;
     $$('[data-report]', box).forEach((li) => li.addEventListener('click', () => openReport(+li.dataset.report)));
   };

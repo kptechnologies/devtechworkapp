@@ -2,7 +2,7 @@
 /** Database tables (MySQL 5.7+ / MariaDB 10.3+). Safe to run repeatedly. */
 
 /** Bump when table_sql() or column_sql() changes; ensure_schema() then upgrades existing installs. */
-const SCHEMA_VERSION = 32;
+const SCHEMA_VERSION = 33;
 function table_sql(): array
 {
     $t = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
@@ -977,6 +977,8 @@ function column_sql(): array
         ['users', 'leave_from', 'DATE NULL'],
         ['users', 'leave_to', 'DATE NULL'],
         ['users', 'leave_note', "VARCHAR(200) NOT NULL DEFAULT ''"],
+        // v33: how many items a report's stock count is short of the last handover, for the Work reports list
+        ['reports', 'stock_short', 'SMALLINT UNSIGNED NOT NULL DEFAULT 0'],
     ];
 }
 

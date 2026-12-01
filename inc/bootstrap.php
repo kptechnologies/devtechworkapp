@@ -339,6 +339,15 @@ function ensure_schema(): void
             q('ALTER TABLE reports ADD KEY idx_location (location, report_date)');
         }
     }
+    if ($from < 33) {
+        // Fill the new stock_short column from the stock checks already saved with reports.
+        foreach (q("SELECT id, data FROM reports WHERE data LIKE '%\"stock_check\":{%'")->fetchAll() as $r) {
+            $short = (int)((json_decode($r['data'], true) ?: [])['stock_check']['short'] ?? 0);
+            if ($short) {
+                q('UPDATE reports SET stock_short = ? WHERE id = ?', [$short, $r['id']]);
+            }
+        }
+    }
     save_setting('_schema_version', SCHEMA_VERSION);
 }
 

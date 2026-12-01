@@ -3,7 +3,7 @@
 
 const REPORT_LIST_COLS = 'r.id, r.user_id, u.name AS user_name, r.report_date, r.location, r.work_type, r.finished, r.lesson,
     r.classes_taught, r.laptops_total, r.laptops_faulty, r.laptop_resolved, r.complaint, r.followup, r.urgent, r.installation,
-    r.issues_closed, r.priority, r.source, r.created_at, r.updated_at';
+    r.issues_closed, r.priority, r.stock_short, r.source, r.created_at, r.updated_at';
 
 /** Summary columns stored alongside the JSON so lists and dashboards stay fast. */
 function report_summary(array $d): array
@@ -35,6 +35,7 @@ function report_summary(array $d): array
         'installation'    => $duties ? (in_array(DUTY_INSTALL, $duties, true) || in_array(DUTY_MAINT, $duties, true) ? 'Yes' : 'No')
             : mb_substr((string)($d['install'] ?? ''), 0, 10),
         'priority'        => report_priority($d),
+        'stock_short'     => (int)($d['stock_check']['short'] ?? 0),
     ];
 }
 
