@@ -229,7 +229,7 @@ function report_schema(): array
                 'help' => 'What is finished, working or better now than when you arrived?',
                 'ph' => 'e.g. All 18 laptops in Lab 2 now boot. 25 of 30 pupils in JSS1A finished their first Scratch game.'],
             ['id' => 'links', 'label' => 'Links to today’s work (one per line)', 'type' => 'textarea', 'rows' => 3,
-                'help' => 'Drive folders, videos, Google Classroom, documents. You add photos on the last step.',
+                'help' => 'Drive folders, videos, Google Classroom, documents. You add photos (at least one) on the last step.',
                 'ph' => 'https://drive.google.com/…'],
         ]],
 

@@ -191,6 +191,10 @@ function act_report_save(array $in, array $me): void
     if ($err = check_uploads('files', $existingFiles)) {
         fail($err);
     }
+    // Every new report needs a photo of the day's work. Staff can't remove a report's last photo later (act_attachment_delete).
+    if (!$existing && !array_filter(uploaded_files('files'), fn($f) => str_starts_with(upload_mime($f, UPLOAD_TYPES), 'image/'))) {
+        fail('Add at least one photo of today’s work.', 422);
+    }
     $sum = report_summary($data);
     $json = json_encode($data, JSON_UNESCAPED_UNICODE);
 
