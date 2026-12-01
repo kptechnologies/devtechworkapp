@@ -31,15 +31,20 @@
 
   /* ------------------------------------------- repeatable rows (devices) */
   const rowColOpts = (c, row) => (c.by ? (App.cfg.fault_types?.[row[c.by]] || []) : (Array.isArray(c.opts) ? c.opts : []));
+  // The value of a list's "Other item (type it)…" choice: picking it swaps the list for a text box (see the wizard).
+  const OTHER = '__other__';
   function rowHtml(f, row, i) {
     const cols = f.cols.map((c) => {
       const val = row[c.id] ?? (c.type === 'checks' ? [] : '');
       const req = c.req ? ' <span class="req">*</span>' : '';
       const opts = rowColOpts(c, row).slice();
       if (c.type === 'checks') (val || []).forEach((v) => { if (!opts.includes(v)) opts.push(v); });
-      if (c.type === 'select' && val && !opts.includes(val)) opts.push(val); // an item since taken off the list
+      if (c.type === 'select' && val && !opts.includes(val)) opts.push(val); // typed in, or since taken off the list
       let ctl;
-      if (c.type === 'select') ctl = `<select data-col="${c.id}" aria-label="${esc(c.label)}">${App.opts(opts, val, { placeholder: 'Choose…' })}</select>`;
+      if (c.type === 'select') {
+        ctl = `<select data-col="${c.id}" aria-label="${esc(c.label)}">${App.opts(opts, val, { placeholder: 'Choose…' })}${
+          c.other ? `<option value="${OTHER}">${esc(c.other)}</option>` : ''}</select>`;
+      }
       else if (c.type === 'textarea') ctl = `<textarea data-col="${c.id}" rows="2" placeholder="${esc(c.ph || '')}">${esc(val)}</textarea>`;
       else if (c.type === 'number') ctl = `<input type="number" data-col="${c.id}" inputmode="numeric" min="0" value="${esc(val)}" placeholder="${f.compact ? esc(c.label) : '0'}" aria-label="${esc(c.label)}">`;
       else if (c.type === 'radio') ctl = `<div class="opts" data-col="${c.id}">${opts.map((o) => `<label class="opt"><input type="radio" name="${f.id}-${i}-${c.id}" value="${esc(o)}" ${o === val ? 'checked' : ''}><span>${esc(o)}</span></label>`).join('')}</div>`;
@@ -579,6 +584,17 @@
         wrap?.classList.remove('invalid');
         wrap?.querySelector('.err')?.remove();
         paintPhotos();
+        return;
+      }
+      // "Other item (type it)…": swap the list for a box to type the item in.
+      if (e.target.matches('select[data-col]') && e.target.value === OTHER) {
+        const box = document.createElement('input');
+        Object.assign(box, { type: 'text', maxLength: 80, placeholder: 'Type the item' });
+        box.dataset.col = e.target.dataset.col;
+        box.setAttribute('aria-label', e.target.getAttribute('aria-label') || '');
+        e.target.replaceWith(box);
+        box.focus();
+        onEdit({ target: box });
         return;
       }
       onEdit(e);

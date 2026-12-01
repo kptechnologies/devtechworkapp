@@ -217,9 +217,10 @@ function report_schema(): array
         ['id' => 'handover', 'title' => 'Handover: what you’re leaving behind', 'icon' => 'package', 'show' => $has(DUTY_CLASS), 'fields' => [
             ['id' => 'stock', 'label' => 'Count the robotics components at the school now', 'type' => 'rows', 'compact' => true, 'row_label' => 'item',
                 'req' => true, 'new_only' => true, 'add' => 'Add another item',
-                'help' => 'Count what is physically there before you leave. Enter 0 if an item isn’t there, and add a row for anything not listed.',
+                'help' => 'Count what is physically there before you leave. Enter 0 if an item isn’t there. For anything not listed, add a row and choose “Other item”.',
                 'cols' => [
-                    ['id' => 'item', 'label' => 'Item', 'type' => 'select', 'req' => true, 'opts' => '@stock'],
+                    // 'other': the last choice turns the row's list into a box to type an item that isn't listed.
+                    ['id' => 'item', 'label' => 'Item', 'type' => 'select', 'req' => true, 'opts' => '@stock', 'other' => 'Other item (type it)…'],
                     ['id' => 'count', 'label' => 'Count', 'type' => 'number', 'req' => true],
                     ['id' => 'note', 'label' => 'Note', 'type' => 'text', 'ph' => 'e.g. 2 not working'],
                 ]],
