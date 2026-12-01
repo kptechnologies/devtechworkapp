@@ -72,6 +72,8 @@
             ${at.missing.map((s) => `<a class="pill out" href="#/staff/${s.id}">${esc(s.name)}</a>`).join('')}</div>` : ''}
           ${d.missing_today.length ? `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="muted small"><i class="ti ti-clock-exclamation"></i> Not reported today:</span>
             ${d.missing_today.map((s) => `<a class="pill bad" href="#/staff/${s.id}">${esc(s.name)}</a>`).join('')}</div>` : ''}</div>` : ''}
+        <div class="card" style="margin-bottom:14px"><div class="card-head"><h3>Today’s staff reports</h3><a href="#/staff-reports" class="small">All staff reports</a></div>
+          <div id="db-reports">${App.loading()}</div></div>
         <div class="grid g-main" style="margin-bottom:14px">
           <div class="card"><div class="card-head"><h3>Sent vs spent</h3><span class="faint small">${d.by_day ? 'by day' : 'by month'}</span></div>
             <div class="card-body"><div class="chart-box"><canvas id="ch-money"></canvas></div></div></div>
@@ -113,6 +115,7 @@
       App.renderNotices?.($('#db-notices', ctx.el));
       App.renderPushPrompt?.($('#db-push', ctx.el));
       App.renderAiCard?.($('#db-ai', ctx.el));
+      App.renderTodayReports?.($('#db-reports', ctx.el));
       $$('#db-range button', ctx.el).forEach((b) => b.addEventListener('click', () => { range = b.dataset.r; App.store.set('dt-range', range); ctx.refresh(); }));
       $$('[data-txn]', ctx.el).forEach((r) => r.addEventListener('click', () => App.openTxn(+r.dataset.txn)));
       $$('[data-q]', ctx.el).forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); App.review([+b.closest('[data-txn]').dataset.txn], b.dataset.q); }));

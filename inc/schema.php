@@ -27,6 +27,16 @@ const DUTIES = [DUTY_CLASS, DUTY_GC, DUTY_PROJECT, DUTY_INSTALL, DUTY_MAINT, DUT
 
 const ISSUE_PRIORITIES = ['Normal', 'High', 'Urgent'];
 
+/** Shortest work note staff may send: what they did, and what they achieved. */
+const NOTE_MIN_WORDS = 40;
+const ACHIEVED_MIN_WORDS = 15;
+
+/** Words in free text, as counted for the minimums above (the browser counts the same way). */
+function word_count(string $s): int
+{
+    return (int)preg_match_all("/[\\p{L}\\p{N}][\\p{L}\\p{N}'’-]*/u", $s);
+}
+
 const DEVICE_STATUS =['Fixed', 'Partially fixed', 'Pending – needs parts', 'Pending – needs follow-up', 'Could not fix'];
 
 /** Questions from the first version of the form: still mapped on CSV import and used to read old reports. */
@@ -208,6 +218,21 @@ function report_schema(): array
                 'ph' => 'e.g. Lesson planning for next week, inventory count, meetings'],
         ]],
 
+        // The written account management reads first. 'new_only': not demanded when editing a report sent before notes existed.
+        ['id' => 'note', 'title' => 'Your work note', 'icon' => 'notes', 'fields' => [
+            ['id' => 'work_done', 'label' => 'What did you do today at your school or location? Write it out in full.', 'type' => 'textarea',
+                'req' => true, 'new_only' => true, 'min_words' => NOTE_MIN_WORDS, 'rows' => 8,
+                'help' => 'Write it as if you are telling your manager about your day: where you went, which classes or rooms, who you worked with, what you taught, set up or fixed, and how it went.',
+                'ph' => 'e.g. I got to the school at 8:10 and started in the ICT lab. I taught JSS1A and JSS1B Scratch: we made a sprite move with arrow keys…'],
+            ['id' => 'achieved', 'label' => 'What did you achieve today?', 'type' => 'textarea',
+                'req' => true, 'new_only' => true, 'min_words' => ACHIEVED_MIN_WORDS, 'rows' => 4,
+                'help' => 'What is finished, working or better now than when you arrived?',
+                'ph' => 'e.g. All 18 laptops in Lab 2 now boot. 25 of 30 pupils in JSS1A finished their first Scratch game.'],
+            ['id' => 'links', 'label' => 'Links to today’s work (one per line)', 'type' => 'textarea', 'rows' => 3,
+                'help' => 'Drive folders, videos, Google Classroom, documents. You add photos on the last step.',
+                'ph' => 'https://drive.google.com/…'],
+        ]],
+
         ['id' => 'people', 'title' => 'Complaints and follow-up', 'icon' => 'message-report', 'fields' => [
             ['id' => 'complaint', 'label' => 'Was there any complaint today?', 'type' => 'radio', 'req' => true, 'opts' => [
                 'No complaint', 'Yes – Teacher complaint', 'Yes – School Director complaint','Yes – Other (specify in remarks)']],
@@ -366,8 +391,11 @@ function clean_rows(array $f, $raw): array
     return [$rows, null];
 }
 
-/** Validate and clean submitted report answers. Returns [cleanData, errors]. */
-function clean_report(array $in): array
+/**
+ * Validate and clean submitted report answers. Returns [cleanData, errors].
+ * $legacy: editing a report sent before the work note existed, so 'new_only' questions may stay blank.
+ */
+function clean_report(array $in, bool $legacy = false): array
 {
     $out = [];
     $errors = [];
@@ -420,8 +448,12 @@ function clean_report(array $in): array
             continue;
         }
         $empty = $out[$id] === '' || $out[$id] === [];
-        if (!empty($f['req']) && $empty && !isset($errors[$id])) {
+        $excused = $legacy && !empty($f['new_only']) && $empty;
+        if (!empty($f['req']) && $empty && !isset($errors[$id]) && !$excused) {
             $errors[$id] = $f['type'] === 'rows' ? 'Add at least one device.' : 'This is required.';
+        }
+        if (!empty($f['min_words']) && !$empty && !isset($errors[$id]) && ($n = word_count((string)$out[$id])) < $f['min_words']) {
+            $errors[$id] = 'Write a bit more: at least ' . $f['min_words'] . ' words (you have ' . $n . ').';
         }
     }
     return [$out, $errors];

@@ -85,6 +85,104 @@
   const finishedShort = (v) => (v === 'Yes – completed' ? 'Completed' : v === 'Partially completed' ? 'Partial' : v ? 'Not completed' : '—');
   App.finishedPill = (v) => `<span class="pill ${finishedTone(v)}">${esc(finishedShort(v))}</span>`;
 
+  /* --------------------------------------------- work note: words and links */
+  // Same word rule as word_count() on the server.
+  const wordCount = (s) => (String(s || '').match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) || []).length;
+  const wcText = (f, v) => {
+    const n = wordCount(v);
+    return n >= f.min_words ? `<i class="ti ti-check"></i> ${n} words` : `${n} of at least ${f.min_words} words`;
+  };
+
+  const URL_RE = /https?:\/\/[^\s<>"']+/g;
+  const trimUrl = (u) => u.replace(/[.,;:!?)\]]+$/, '');
+  /** Escape text and turn web addresses into links that open in a new tab. */
+  function linkify(text) {
+    const s = String(text ?? '');
+    let out = '';
+    let last = 0;
+    for (const m of s.matchAll(URL_RE)) {
+      const url = trimUrl(m[0]);
+      out += esc(s.slice(last, m.index)) + `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a>`;
+      last = m.index + url.length;
+    }
+    return out + esc(s.slice(last));
+  }
+
+  const LINK_LABELS = {
+    links: 'Work links', lesson_drive: 'Lesson video folder', lesson_videos: 'Lesson videos', tech_evidence: 'Technical issue evidence',
+    gc_links: 'Google Classroom', project_link: 'Project files', install_evidence: 'Installation evidence', video_link: 'Edited videos',
+    photopea_link: 'Edited images', complaint_evidence: 'Complaint evidence',
+  };
+  const shortLabel = (l) => {
+    const s = String(l).replace(/^COMPULSORY:\s*/i, '').replace(/\s*\([^)]*\)/g, '').trim();
+    return s.length > 48 ? s.slice(0, 46) + '…' : s;
+  };
+  /** Every web address anywhere in a report, labelled by the question it answered. */
+  function reportLinks(d) {
+    const seen = new Set();
+    const out = [];
+    const add = (label, text) => {
+      for (const m of String(text ?? '').matchAll(URL_RE)) {
+        const url = trimUrl(m[0]);
+        if (!seen.has(url)) { seen.add(url); out.push({ label, url }); }
+      }
+    };
+    add(LINK_LABELS.links, d.links);
+    App.cfg.schema.forEach((sec) => sec.fields.forEach((f) => {
+      if (f.id === 'links' || !['text', 'textarea'].includes(f.type) || !visible(f, d)) return;
+      add(LINK_LABELS[f.id] || shortLabel(f.label), d[f.id]);
+    }));
+    (d.devices || []).forEach((row) => add(`${row.device || 'Device'}${row.tag ? ' ' + row.tag : ''}`, row.action));
+    return out;
+  }
+  const linkText = (u) => {
+    try { const x = new URL(u); const s = (x.hostname.replace(/^www\./, '') + x.pathname).replace(/\/$/, ''); return s.length > 60 ? s.slice(0, 58) + '…' : s; } catch { return u.slice(0, 60); }
+  };
+  const linkIcon = (u) => (/drive\.google|docs\.google/.test(u) ? 'brand-google-drive' : /youtu\.?be/.test(u) ? 'brand-youtube'
+    : /classroom\.google/.test(u) ? 'school' : 'link');
+  function linksHtml(links) {
+    return `<ul class="sr-links">${links.map((l) => `<li><i class="ti ti-${linkIcon(l.url)}"></i><span class="sr-link-label">${esc(l.label)}</span>
+      <a href="${esc(l.url)}" target="_blank" rel="noopener" title="${esc(l.url)}">${esc(linkText(l.url))}</a></li>`).join('')}</ul>`;
+  }
+
+  const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+  /** Numbers worth seeing at a glance: classes taught, devices fixed and so on. */
+  function reportFacts(d) {
+    const n = (v) => Number(v) || 0;
+    const out = [];
+    if (n(d.classes_taught)) out.push(['school', `${plural(n(d.classes_taught), 'class', 'classes')} taught`]);
+    const dev = d.devices || [];
+    if (dev.length) out.push(['tool', `${plural(dev.length, 'device')} worked on · ${dev.filter((x) => x.status === 'Fixed').length} fixed`]);
+    if (n(d.install_items)) out.push(['tools', `${plural(n(d.install_items), 'item')} installed`]);
+    if (n(d.gc_classes)) out.push(['brand-google', `${plural(n(d.gc_classes), 'Classroom class', 'Classroom classes')} prepared`]);
+    if (n(d.projects)) out.push(['bulb', plural(n(d.projects), 'project')]);
+    if (d.training_topic) out.push(['presentation', `Training: ${d.training_topic}`]);
+    if (n(d.video_count)) out.push(['movie', `${plural(n(d.video_count), 'video')} edited`]);
+    if ((d.jobs_worked || []).length) out.push(['clipboard-list', plural(d.jobs_worked.length, 'job order')]);
+    return out;
+  }
+
+  /** The written parts of a report sent before notes existed, so old days still read well. */
+  function legacyHighlights(d) {
+    const pick = [['topics', 'Topics covered'], ['classes_list', 'Classes taught'], ['project_titles', 'Projects'], ['install_desc', 'Installation work'],
+      ['office_tasks', 'Office work'], ['maint_notes', 'Maintenance notes'], ['training_notes', 'Training'], ['challenges', 'Challenges'], ['remarks', 'Remarks']];
+    const out = pick.filter(([k]) => String(d[k] ?? '').trim()).map(([k, label]) => [label, d[k]]);
+    (d.devices || []).forEach((x) => { if (x.action) out.push([`${x.device || 'Device'}${x.tag ? ' ' + x.tag : ''}${x.status ? ' (' + x.status + ')' : ''}`, x.action]); });
+    return out;
+  }
+
+  function noteHtml(d, { highlights = true } = {}) {
+    if (!String(d.work_done ?? '').trim()) {
+      const hl = highlights ? legacyHighlights(d) : [];
+      return `<div class="sr-legacy"><i class="ti ti-info-circle"></i>Sent before work notes were required${hl.length ? '. Written answers from the form:' : '.'}</div>
+        ${hl.map(([q, a]) => `<div class="qa"><div class="q">${esc(q)}</div><div class="a">${linkify(a)}</div></div>`).join('')}`;
+    }
+    return `<div class="sr-sec"><div class="sr-label">What was done today</div><div class="sr-text">${linkify(d.work_done)}</div></div>
+      ${String(d.achieved ?? '').trim() ? `<div class="sr-sec sr-achieved"><div class="sr-label"><i class="ti ti-trophy"></i>What was achieved</div><div class="sr-text">${linkify(d.achieved)}</div></div>` : ''}`;
+  }
+  const pendingHtml = (d) => (d.finished && d.finished !== 'Yes – completed' && String(d.pending_reason ?? '').trim()
+    ? `<div class="sr-pending"><i class="ti ti-hourglass"></i><div><b>Still pending:</b> ${linkify(d.pending_reason)}</div></div>` : '');
+
   /* ------------------------------------------------------ field renderer */
   function renderField(f, value) {
     const req = f.req ? ' <span class="req">*</span>' : '';
@@ -96,7 +194,8 @@
     if (f.type === 'checks') (val || []).forEach((v) => { if (!opts.includes(v)) opts.push(v); });
     switch (f.type) {
       case 'textarea':
-        control = `<textarea id="${id}" name="${f.id}" rows="3" placeholder="${esc(f.ph || '')}">${esc(val)}</textarea>`;
+        control = `<textarea id="${id}" name="${f.id}" rows="${f.rows || 3}" placeholder="${esc(f.ph || '')}">${esc(val)}</textarea>`;
+        if (f.min_words) control += `<div class="help wc${wordCount(val) >= f.min_words ? ' ok' : ''}" data-wc="${f.id}">${wcText(f, val)}</div>`;
         break;
       case 'number':
         control = `<input type="number" id="${id}" name="${f.id}" inputmode="numeric" min="0" step="1" value="${esc(val)}" placeholder="0">`;
@@ -151,7 +250,8 @@
     });
   }
 
-  function validateStep(sec, data) {
+  /** legacy: editing a report sent before the work note existed, so 'new_only' questions may stay blank. */
+  function validateStep(sec, data, legacy = false) {
     const errs = {};
     if (!secVisible(sec, data)) return errs;
     sec.fields.forEach((f) => {
@@ -163,8 +263,10 @@
         if (e) errs[f.id] = e;
         return;
       }
-      if (f.req && empty) errs[f.id] = f.type === 'confirm' ? 'Tick to confirm.' : 'This is required.';
+      const excused = legacy && f.new_only && empty;
+      if (f.req && empty && !excused) errs[f.id] = f.type === 'confirm' ? 'Tick to confirm.' : 'This is required.';
       else if (f.type === 'number' && !empty && (isNaN(v) || Number(v) < 0)) errs[f.id] = 'Enter a number (0 or more).';
+      else if (f.min_words && !empty && wordCount(v) < f.min_words) errs[f.id] = `Write a bit more: at least ${f.min_words} words (you have ${wordCount(v)}).`;
     });
     return errs;
   }
@@ -220,6 +322,8 @@
         if (tagged.size && !data.jobs_worked?.length) data.jobs_worked = App.myJobs.filter((j) => tagged.has(j.id)).map((j) => `${j.ref} · ${j.title}`);
       } catch { /* optional */ }
     }
+    // Reports sent before the work note existed can be edited without writing one now.
+    const legacy = !!id && !String(data.work_done ?? '').trim();
     let step = 0;
     const hadDraft = !id && App.store.get(draftKey, null);
     const steps = () => schema.map((s, i) => i).filter((i) => secVisible(schema[i], data));
@@ -285,6 +389,12 @@
     const onEdit = (e) => {
       readStep(form, schema[step], data);
       applyVisibility();
+      const wc = e.target.name && $(`[data-wc="${e.target.name}"]`, form);
+      if (wc) {
+        const f = schema[step].fields.find((x) => x.id === e.target.name);
+        wc.innerHTML = wcText(f, data[f.id]);
+        wc.classList.toggle('ok', wordCount(data[f.id]) >= f.min_words);
+      }
       if (e.target.name === 'duties') renderStepper(); // ticking a duty adds or removes steps
       saveDraft();
     };
@@ -322,7 +432,7 @@
       readStep(form, schema[step], data);
       if (target > step) {
         for (const i of steps().filter((x) => x >= step && x < target)) {
-          const errs = validateStep(schema[i], data);
+          const errs = validateStep(schema[i], data, legacy);
           if (Object.keys(errs).length) { if (i !== step) go(i); App.showErrors(form, errs); return; }
         }
       }
@@ -337,11 +447,11 @@
     $('#wz-next', ctx.el).addEventListener('click', async (e) => {
       e.preventDefault();
       readStep(form, schema[step], data);
-      const errs = validateStep(schema[step], data);
+      const errs = validateStep(schema[step], data, legacy);
       if (Object.keys(errs).length) { App.showErrors(form, errs); toast('Fill in the highlighted questions.', true); return; }
       if (!isLast()) { move(1); return; }
       for (const i of steps()) {
-        const e2 = validateStep(schema[i], data);
+        const e2 = validateStep(schema[i], data, legacy);
         if (Object.keys(e2).length) { go(i); App.showErrors(form, e2); toast('Some answers need attention.', true); return; }
       }
       try {
@@ -374,7 +484,7 @@
     const statuses = ['Yes – completed', 'Partially completed', 'No – not completed'];
     ctx.el.innerHTML = `
       <div class="page-head"><div><h1>${admin ? 'Work reports' : 'My reports'}</h1><p class="muted" id="rp-count"></p></div>
-        <div class="actions">${admin ? '<a class="btn" id="rp-export"><i class="ti ti-download"></i>Export CSV</a>' : ''}
+        <div class="actions">${admin ? '<a class="btn" href="#/staff-reports"><i class="ti ti-notes"></i>Read day by day</a><a class="btn" id="rp-export"><i class="ti ti-download"></i>Export CSV</a>' : ''}
           <a class="btn primary" href="#/report/new"><i class="ti ti-plus"></i>New report</a></div></div>
       <div class="filters" id="rp-filters">
         <input type="search" name="q" placeholder="Search answers, names…" value="${esc(filterState.q)}">
@@ -434,7 +544,9 @@
     const admin = isManagement();
     const fields = fieldsById();
     const d = r.data || {};
-    const secs = App.cfg.schema.map((sec) => {
+    const links = reportLinks(d);
+    // The work note is shown first, so it's left out of the question list below.
+    const secs = App.cfg.schema.filter((sec) => sec.id !== 'note').map((sec) => {
       // Field-level conditions only: older reports may hold answers for sections their duties no longer switch on.
       const rows = sec.fields.filter((f) => visible(f, d)).map((f) => {
         let v = d[f.id];
@@ -463,7 +575,9 @@
       <dl class="kv" style="margin-bottom:6px"><dt>School</dt><dd>${esc(r.location)}</dd><dt>Did today</dt><dd>${esc(r.work_type)}</dd>
         <dt>Hours</dt><dd>${esc(d.check_in || '—')} – ${esc(d.check_out || '—')}</dd>
         <dt>Submitted</dt><dd>${esc(fmtDateTime(r.created_at))}${r.updated_at ? ` · edited ${esc(fmtDateTime(r.updated_at))}` : ''}</dd></dl>
+      <div class="sr-notebox" style="margin-top:18px">${noteHtml(d, { highlights: false })}</div>
       <div class="sec-title">Photos and files</div><div id="rd-files">${App.gallery(r.attachments, { removable: canEdit })}</div>
+      ${links.length ? `<div class="sec-title">Links (${links.length})</div>${linksHtml(links)}` : ''}
       ${r.expenses?.length ? `<div class="sec-title">Linked expenses</div>${r.expenses.map((x) => `<a class="li" href="#/txn/${x.id}" style="padding:8px 0;text-decoration:none;color:inherit"><div class="main-col"><div class="t">${esc(x.category)}</div><div class="s">${esc(fmtDate(x.txn_date))}</div></div><span class="amt out">${App.money(x.amount)}</span></a>`).join('')}` : ''}
       ${secs}${extra}`;
     App.bindGallery($('#rd-files', el));
@@ -482,6 +596,127 @@
     });
   }
   App.openReport = openReport;
+
+  /* ------------------------------------------- staff reports: day by day */
+  function feedCard(r) {
+    const d = r.data || {};
+    const links = reportLinks(d);
+    const facts = reportFacts(d);
+    const hours = d.check_in || d.check_out ? `${d.check_in || '—'} – ${d.check_out || '—'}` : '';
+    const meta = [r.location, hours, r.work_type].filter(Boolean).map(esc).join(' · ');
+    return `<article class="card sr-card">
+      <header class="sr-head"><div class="avatar">${esc(App.initials(r.user_name))}</div>
+        <div class="main-col"><a class="t" href="#/staff/${r.user_id}">${esc(r.user_name)}</a><div class="s">${meta}</div></div>
+        <div class="sr-pills">${App.finishedPill(r.finished)}${flags(r)}${r.late ? '<span class="pill out" title="Sent after the daily deadline">Late</span>' : ''}</div></header>
+      ${facts.length ? `<div class="chips sr-facts">${facts.map(([i, t]) => `<span class="pill"><i class="ti ti-${i}"></i>${esc(t)}</span>`).join('')}</div>` : ''}
+      ${noteHtml(d)}${pendingHtml(d)}
+      ${r.attachments.length ? `<div class="sr-sec"><div class="sr-label">Photos and files (${r.attachments.length})</div><div class="sr-gal">${App.gallery(r.attachments)}</div></div>` : ''}
+      ${links.length ? `<div class="sr-sec"><div class="sr-label">Links (${links.length})</div>${linksHtml(links)}</div>` : ''}
+      <footer class="sr-foot"><span class="faint small">Sent ${esc(fmtDateTime(r.created_at))}${r.updated_at ? ' · edited' : ''}</span>
+        <button class="btn sm" data-open="${r.id}"><i class="ti ti-file-text"></i>Full report</button></footer></article>`;
+  }
+
+  const dayLabel = (date) => {
+    const long = App.parseDate(date).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    if (date === App.cfg.today) return `Today · ${long}`;
+    if (date === App.addDays(App.cfg.today, -1)) return `Yesterday · ${long}`;
+    return long;
+  };
+
+  const FEED_RANGES = [['today', 'Today'], ['yesterday', 'Yesterday'], ['7', 'Last 7 days'], ['30', 'Last 30 days']];
+  const feedRange = (k) => {
+    const t = App.cfg.today;
+    if (k === 'today') return [t, t];
+    if (k === 'yesterday') { const y = App.addDays(t, -1); return [y, y]; }
+    return [App.addDays(t, k === '30' ? -29 : -6), t];
+  };
+  const feedState = { range: '7', from: '', to: '', user_id: '', location: '', q: '' };
+
+  App.route('staff-reports', async (ctx) => {
+    const staff = (await api('users_list')).items;
+    if (feedState.range !== 'custom') [feedState.from, feedState.to] = feedRange(feedState.range);
+    ctx.el.innerHTML = `
+      <div class="page-head"><div><h1>Staff reports</h1><p class="muted" id="sr-count">What each person did and achieved, day by day.</p></div>
+        <div class="actions"><a class="btn" href="#/reports"><i class="ti ti-table"></i>Table and export</a></div></div>
+      <div style="margin-bottom:10px"><div class="seg scroll" id="sr-range">${FEED_RANGES.map(([k, l]) => `<button data-r="${k}" class="${k === feedState.range ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+      <div class="filters" id="sr-filters">
+        <input type="search" name="q" placeholder="Search what staff wrote…" value="${esc(feedState.q)}">
+        <select name="user_id">${App.opts(staff.map((s) => [s.id, s.name]), feedState.user_id, { placeholder: 'All staff' })}</select>
+        <select name="location">${App.opts(App.cfg.locations, feedState.location, { placeholder: 'All schools' })}</select>
+        <input type="date" name="from" value="${esc(feedState.from)}" aria-label="From date">
+        <input type="date" name="to" value="${esc(feedState.to)}" aria-label="To date">
+      </div>
+      <div id="sr-feed">${App.loading()}</div>`;
+
+    const load = async () => {
+      const { range, ...query } = feedState;
+      const r = await api('reports_feed', { query });
+      const people = new Set(r.items.map((x) => x.user_id)).size;
+      $('#sr-count', ctx.el).textContent = `${plural(r.items.length, 'report')} from ${plural(people, 'person', 'people')} · ${fmtDate(r.from)}${r.from !== r.to ? ' – ' + fmtDate(r.to) : ''}`;
+      const byDay = {};
+      r.items.forEach((x) => { (byDay[x.report_date] ||= []).push(x); });
+      const days = [...new Set([...Object.keys(byDay), ...Object.keys(r.missing || {})])].sort().reverse();
+      const box = $('#sr-feed', ctx.el);
+      if (!days.length) { box.innerHTML = App.empty('notes-off', 'No reports for these dates', 'Try a longer date range or clear the filters.'); return; }
+      box.innerHTML = `<div class="sr-feed">${r.truncated ? '<p class="faint small">Showing the latest 400 reports. Pick fewer days to see the rest.</p>' : ''}
+        ${days.map((day) => {
+          const items = byDay[day] || [];
+          const missing = r.missing?.[day] || [];
+          return `<section class="sr-day"><div class="sr-day-head"><h2>${esc(dayLabel(day))}</h2><span class="muted small">${plural(items.length, 'report')}</span></div>
+            ${missing.length ? `<div class="sr-missing"><i class="ti ti-alert-triangle"></i>${day === App.cfg.today ? 'Clocked in, no report yet:' : 'Clocked in but sent no report:'}
+              ${missing.map((s) => `<a class="pill bad" href="#/staff/${s.id}">${esc(s.name)}</a>`).join('')}</div>` : ''}
+            <div class="sr-list">${items.map(feedCard).join('')}</div></section>`;
+        }).join('')}</div>`;
+      $$('.sr-gal', box).forEach((g) => App.bindGallery(g));
+      $$('[data-open]', box).forEach((b) => b.addEventListener('click', () => openReport(+b.dataset.open)));
+    };
+
+    const filters = $('#sr-filters', ctx.el);
+    const setRange = (k) => {
+      feedState.range = k;
+      $$('#sr-range button', ctx.el).forEach((b) => b.classList.toggle('on', b.dataset.r === k));
+      if (k !== 'custom') {
+        [feedState.from, feedState.to] = feedRange(k);
+        $('[name="from"]', filters).value = feedState.from;
+        $('[name="to"]', filters).value = feedState.to;
+      }
+    };
+    $('#sr-range', ctx.el).addEventListener('click', (e) => {
+      const b = e.target.closest('[data-r]');
+      if (!b) return;
+      setRange(b.dataset.r);
+      load().catch(App.fail);
+    });
+    filters.addEventListener('input', App.debounce((e) => {
+      const n = e.target.name;
+      if (!n) return;
+      feedState[n] = e.target.value;
+      if (n === 'from' || n === 'to') setRange('custom');
+      load().catch(App.fail);
+    }, 350));
+    ctx.refresh = () => load().catch(() => {});
+    await load();
+  }, { title: 'Staff reports', manager: true, live: true });
+
+  /** Overview card: today's reports as they come in, newest first. */
+  App.renderTodayReports = async (box) => {
+    let r;
+    try { r = await api('reports_feed', { query: { from: App.cfg.today, to: App.cfg.today } }); } catch { box.innerHTML = App.empty('alert-triangle', 'Could not load today’s reports'); return; }
+    if (!r.items.length) { box.innerHTML = App.empty('notes-off', 'No reports yet today', 'Reports show here as staff send them.'); return; }
+    box.innerHTML = `<ul class="list">${r.items.map((x) => {
+      const d = x.data || {};
+      const nLinks = reportLinks(d).length;
+      const imgs = x.attachments.filter((f) => f.mime?.startsWith('image/'));
+      const text = String(d.achieved ?? '').trim() ? `<b>Achieved:</b> ${esc(d.achieved)}` : esc(d.work_done || x.work_type || '');
+      return `<li class="li" data-report="${x.id}"><div class="avatar">${esc(App.initials(x.user_name))}</div>
+        <div class="main-col"><div class="t">${esc(x.user_name)} <span class="faint">· ${esc(x.location)}</span></div>
+          <div class="s sr-clamp">${text}</div>
+          ${imgs.length || nLinks ? `<div class="sr-mini">${imgs.slice(0, 4).map((f) => `<img src="file.php?id=${f.id}${f.thumb ? '&thumb=1' : ''}" alt="" loading="lazy">`).join('')}
+            ${imgs.length > 4 ? `<span class="faint small">+${imgs.length - 4}</span>` : ''}${nLinks ? `<span class="faint small"><i class="ti ti-link"></i>${nLinks}</span>` : ''}</div>` : ''}</div>
+        ${App.finishedPill(x.finished)}</li>`;
+    }).join('')}</ul>`;
+    $$('[data-report]', box).forEach((li) => li.addEventListener('click', () => openReport(+li.dataset.report)));
+  };
 
   /* --------------------------------------------------------- issues board */
   App.route('issues', async (ctx) => {
