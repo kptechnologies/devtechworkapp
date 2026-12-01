@@ -205,38 +205,100 @@ function handover_uploads(array $data, ?array $existing, array &$errors): array
 }
 
 /**
- * The last stock count left at a school before this report: by date, then by when it was sent.
- * $excludeId: the report being edited, so only reports sent before it count.
+ * The last stock count at a school before this report, from a report's Handover step or an admin's record:
+ * by date, then by when it was made. $excludeId: the report being edited, so only counts made before it count.
  */
 function previous_handover(string $location, string $date, int $excludeId = 0): ?array
 {
     if ($location === '') {
         return null;
     }
-    $order = $excludeId ? 'AND (r.report_date < ? OR (r.report_date = ? AND r.id < ?))' : 'AND r.report_date <= ?';
-    $params = $excludeId ? [$location, $date, $date, $excludeId] : [$location, $date];
-    $r = q('SELECT ' . HANDOVER_COLS . " WHERE r.location = ? $order AND " . HANDOVER_HAS_STOCK . '
-            ORDER BY r.report_date DESC, r.created_at DESC, r.id DESC LIMIT 1', $params)->fetch();
-    if (!$r) {
-        return null;
+    $f = ['location' => $location, 'to' => $date];
+    if ($excludeId) {
+        $made = q('SELECT created_at FROM reports WHERE id = ?', [$excludeId])->fetchColumn();
+        $f += ['exclude_report' => $excludeId] + ($made ? ['before' => [$date, $made]] : []);
     }
-    return handover_entry($r) + ['photos' => handover_photos([(int)$r['id']])[(int)$r['id']] ?? []];
+    [$from, $p] = stock_union($f);
+    $r = q("SELECT k.* FROM $from ORDER BY k.report_date DESC, k.created_at DESC, k.id DESC LIMIT 1", $p)->fetch();
+    return $r ? with_stock_photos([handover_entry($r)])[0] : null;
 }
 
-/** Reports with a stock count, and the columns handover_entry() reads. */
-const HANDOVER_COLS = 'r.id, r.user_id, u.name AS user_name, r.report_date, r.created_at, r.data FROM reports r JOIN users u ON u.id = r.user_id';
+/** Reports with a stock count. */
 const HANDOVER_HAS_STOCK = "r.data LIKE '%\"stock\":[{%'";
 
-/** One stock count from a report row (HANDOVER_COLS): who counted, when, the laptops and each item. */
+/**
+ * Every stock count as one table (alias k), from the two places counts are made: the report's Handover step and an
+ * admin's record at a school (stock_records). Columns: src ('report' or 'admin'), id, user_id, user_name, user_active,
+ * report_date, created_at, data, location, short. Filters go into each half so the indexes on school and date are used:
+ * location, user_id, from, to, short (items went down), disputed (the next person's takeover check didn't match),
+ * before ([date, created_at]: made before that), exclude_report.
+ * Returns [the FROM clause, its parameters].
+ */
+function stock_union(array $f): array
+{
+    $half = function (bool $report) use ($f): array {
+        [$a, $loc, $date, $short] = $report ? ['r', 'r.location', 'r.report_date', 'r.stock_short'] : ['s', 's.school', 's.count_date', 's.short'];
+        $w = $report ? [HANDOVER_HAS_STOCK] : ['1=1'];
+        $p = [];
+        foreach (['location' => "$loc = ?", 'user_id' => "$a.user_id = ?", 'from' => "$date >= ?", 'to' => "$date <= ?"] as $k => $sql) {
+            if (isset($f[$k]) && $f[$k] !== '') {
+                $w[] = $sql;
+                $p[] = $f[$k];
+            }
+        }
+        if (!empty($f['short'])) {
+            $w[] = "$short > 0";
+        }
+        if (!empty($f['disputed'])) {
+            // The next person found something different when they took over (stock_takeovers).
+            $w[] = "EXISTS (SELECT 1 FROM stock_takeovers t WHERE t.count_src = '" . ($report ? 'report' : 'admin') . "' AND t.count_id = $a.id AND t.status = 'disputed')";
+        }
+        if (!empty($f['before'])) {
+            $w[] = "($date < ? OR ($date = ? AND $a.created_at < ?))";
+            array_push($p, $f['before'][0], $f['before'][0], $f['before'][1]);
+        }
+        if ($report && !empty($f['exclude_report'])) {
+            $w[] = 'r.id <> ?';
+            $p[] = (int)$f['exclude_report'];
+        }
+        $cols = $report
+            ? "'report' AS src, r.id, r.user_id, u.name AS user_name, u.active AS user_active, r.report_date, r.created_at, r.data, r.location, r.stock_short AS short FROM reports r"
+            : "'admin', s.id, s.user_id, u.name, u.active, s.count_date, s.created_at, s.data, s.school, s.short FROM stock_records s";
+        return ["SELECT $cols JOIN users u ON u.id = $a.user_id WHERE " . implode(' AND ', $w), $p];
+    };
+    [$r, $rp] = $half(true);
+    [$s, $sp] = $half(false);
+    return ["($r UNION ALL $s) k", array_merge($rp, $sp)];
+}
+
+/** Why an admin recorded stock at a school. */
+const STOCK_REASONS = ['start' => 'Starting count', 'delivered' => 'Delivered items', 'collected' => 'Collected items',
+    'check' => 'Stock check', 'correction' => 'Correction'];
+
+/** One stock count (a row of stock_union()): who counted, when, the laptops and each item, and for an admin's record why. */
 function handover_entry(array $r): array
 {
     $d = json_decode($r['data'], true) ?: [];
     return [
-        'id' => (int)$r['id'], 'user_id' => (int)$r['user_id'], 'user_name' => $r['user_name'],
+        'id' => (int)$r['id'], 'source' => $r['src'] ?? 'report', 'user_id' => (int)$r['user_id'], 'user_name' => $r['user_name'],
         'report_date' => $r['report_date'], 'created_at' => $r['created_at'],
         'laptops' => ['total' => $d['laptops_total'] ?? '', 'ok' => $d['laptops_ok'] ?? '', 'faulty' => $d['laptops_faulty'] ?? ''],
         'stock' => array_values((array)($d['stock'] ?? [])),
+        'reason' => $d['reason'] ?? '', 'reason_label' => STOCK_REASONS[$d['reason'] ?? ''] ?? '', 'note' => $d['note'] ?? '',
     ];
+}
+
+/** Counts with their photos: a report's handover photos (by question), or the photos added to an admin's record (a list). */
+function with_stock_photos(array $counts): array
+{
+    $ids = fn($src) => array_column(array_filter($counts, fn($c) => $c['source'] === $src), 'id');
+    $report = handover_photos($ids('report'));
+    $admin = attachments_for('stock', $ids('admin'));
+    foreach ($counts as &$c) {
+        $c['photos'] = $c['source'] === 'admin' ? ($admin[$c['id']] ?? []) : ($report[$c['id']] ?? (object)[]);
+    }
+    unset($c);
+    return $counts;
 }
 
 /** What changed since the last handover at this school. 'short' counts the items (and laptops) there are fewer of. */
@@ -269,9 +331,9 @@ function stock_check(array $data, ?array $prev): ?array
         }
     }
     return [
-        'report_id' => $prev['id'], 'by' => $prev['user_name'], 'date' => $prev['report_date'],
+        'report_id' => $prev['id'], 'source' => $prev['source'] ?? 'report', 'by' => $prev['user_name'], 'date' => $prev['report_date'],
         'changes' => $changes, 'short' => count(array_filter($changes, fn($c) => $c['now'] < $c['before'])),
-    ];
+    ] + (isset($prev['takeover']) ? ['takeover' => $prev['takeover']] : []); // compared with what was found at takeover (with_takeover())
 }
 
 /** The last handover at a school, for whoever is reporting from it now. Photos only for those who may see them. */
@@ -279,9 +341,17 @@ function act_report_handover(array $in, array $me): void
 {
     $location = str_in($in['location'] ?? '', 120);
     $date = valid_date($in['date'] ?? null) ? $in['date'] : today();
-    $prev = previous_handover($location, $date, (int)($in['id'] ?? 0));
+    $id = (int)($in['id'] ?? 0);
+    $prev = previous_handover($location, $date, $id);
     if ($prev && !can_view_handover($location, $me)) {
         $prev['photos'] = [];
+    }
+    if ($prev) {
+        // The sender's takeover check of it, and whether they can make one now (only of the latest count, on its day).
+        $owner = $id ? (int)q('SELECT user_id FROM reports WHERE id = ?', [$id])->fetchColumn() : (int)$me['id'];
+        $state = $owner === (int)$me['id'] ? takeover_state(stock_latest($location), $location, $me) : ['can' => false, 'count' => null];
+        $same = $state['count'] && $state['count']['source'] === $prev['source'] && $state['count']['id'] === $prev['id'];
+        $prev['takeover'] = ['mine' => takeover_of($owner, $prev), 'can' => $same && $state['can'], 'self' => $owner === (int)$me['id']];
     }
     json_out(['ok' => true, 'handover' => $prev]);
 }
@@ -326,7 +396,9 @@ function act_report_save(array $in, array $me): void
         fail('Add at least one photo of today’s work.', 422);
     }
     if ($data['stock']) {
-        $check = stock_check($data, previous_handover($data['location'], $data['report_date'], $id));
+        // Checked against the last count there, or against what the sender found when they took it over (inc/api_inventory.php).
+        $prev = previous_handover($data['location'], $data['report_date'], $id);
+        $check = stock_check($data, $prev ? with_takeover($prev, $existing ? (int)$existing['user_id'] : (int)$me['id']) : null);
         if ($check) {
             $data['stock_check'] = $check;
         }
@@ -381,7 +453,7 @@ function act_report_save(array $in, array $me): void
             $flags[] = $pending . ' device(s) not fixed';
         }
         if ($short = (int)($data['stock_check']['short'] ?? 0)) {
-            $flags[] = $short . ' item(s) fewer than the last handover';
+            $flags[] = $short . ' item(s) fewer than ' . (isset($data['stock_check']['takeover']) ? 'they found at takeover' : 'the last handover');
         }
         $title = $me['name'] . ' submitted a report' . ($flags ? ' · ' . implode(', ', $flags) : '');
         $body = $sum['location'] . ' · ' . $data['report_date'];
@@ -407,6 +479,7 @@ function act_report_delete(array $in, array $me): void
     foreach (HANDOVER_PHOTOS as $type) {
         delete_attachments_of($type, (int)$r['id']);
     }
+    delete_takeovers_of('report', (int)$r['id']);
     q('UPDATE wallet_txns SET report_id = NULL WHERE report_id = ?', [$r['id']]);
     q('DELETE FROM reports WHERE id = ?', [$r['id']]);
     audit('report_delete', 'report', (int)$r['id'], ['user' => $r['user_name'], 'date' => $r['report_date']]);

@@ -916,7 +916,7 @@
   App.route('staff/:id', (ctx) => profileView(ctx, +ctx.params.id), { title: 'Staff profile', nav: 'staff', manager: true, live: true });
   App.route('profile', (ctx) => profileView(ctx, null), { title: 'Profile' });
 
-  const PTABS = [['details', 'Details', 'id'], ['tools', 'Tools', 'tools'], ['attendance', 'Attendance', 'clock'], ['jobs', 'Jobs', 'clipboard-list'], ['reports', 'Reports', 'clipboard-text'], ['wallet', 'Wallet', 'wallet'], ['queries', 'Queries', 'alert-triangle'], ['lessons', 'Lessons', 'school']];
+  const PTABS = [['details', 'Details', 'id'], ['tools', 'Tools', 'tools'], ['attendance', 'Attendance', 'clock'], ['jobs', 'Jobs', 'clipboard-list'], ['reports', 'Reports', 'clipboard-text'], ['wallet', 'Wallet', 'wallet'], ['queries', 'Queries', 'alert-triangle'], ['lessons', 'Lessons', 'school'], ['stock', 'Stock counts', 'package']];
 
   async function profileView(ctx, id) {
     const admin = isAdmin();
@@ -1057,6 +1057,7 @@
           : App.empty('clipboard', 'No reports yet')}</div>`;
     }
     if (tab === 'lessons') return `<div id="pl-box">${App.loading()}</div>`;
+    if (tab === 'stock') return `<div id="ps-box">${App.loading()}</div>`;
     if (tab === 'queries') {
       const warnings = p.queries.filter((x) => x.status === 'warning').length;
       return `<div class="card"><div class="card-head"><h3>Queries${warnings ? ` <span class="pill bad">${warnings} warning${warnings === 1 ? '' : 's'}</span>` : ''}</h3>
@@ -1121,6 +1122,11 @@
     }
     if (tab === 'jobs') $$('[data-job]', body).forEach((li) => li.addEventListener('click', () => App.openJob(+li.dataset.job)));
     if (tab === 'lessons') App.lessonStats?.($('#pl-box', body), p.user.id);
+    if (tab === 'stock') {
+      // The stock counts they sent from the Handover step (inventory.js).
+      const box = $('#ps-box', body);
+      App.stockCounts?.(box, { userId: p.user.id }).catch((e) => { box.innerHTML = App.empty('alert-triangle', 'Couldn’t load the stock counts', e.message); });
+    }
     if (tab === 'queries') {
       App.bindQueryList(body);
       $('#pq-new', body)?.addEventListener('click', () => App.queryForm({ user_id: p.user.id, name: p.user.name }));

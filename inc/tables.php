@@ -2,7 +2,7 @@
 /** Database tables (MySQL 5.7+ / MariaDB 10.3+). Safe to run repeatedly. */
 
 /** Bump when table_sql() or column_sql() changes; ensure_schema() then upgrades existing installs. */
-const SCHEMA_VERSION = 33;
+const SCHEMA_VERSION = 35;
 function table_sql(): array
 {
     $t = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
@@ -882,6 +882,46 @@ function table_sql(): array
             UNIQUE KEY uq_user_day (user_id, work_date),
             KEY idx_status (status, work_date),
             KEY idx_date (work_date)
+        ) $t",
+        // v34: stock an admin records at a school (a starting count, items delivered or collected, a check, a correction),
+        // alongside the counts staff send in the report's Handover step. data holds the same keys as a report's count
+        // (laptops_total/ok/faulty, stock rows) plus reason, note and stock_check; short is how many items went down.
+        // Photos are attachments of type 'stock'.
+        "CREATE TABLE IF NOT EXISTS stock_records (
+            id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            client_id INT UNSIGNED NULL,
+            school VARCHAR(190) NOT NULL,
+            user_id INT UNSIGNED NOT NULL,
+            count_date DATE NOT NULL,
+            reason VARCHAR(12) NOT NULL DEFAULT 'check',
+            data MEDIUMTEXT NOT NULL,
+            short SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+            created_at DATETIME NOT NULL,
+            KEY idx_school (school, count_date)
+        ) $t",
+        // v35: a staff member taking over a school checks the last count left there (a report's Handover step or an
+        // admin's record: count_src 'report' or 'admin', count_id) against what they find on arrival. status is
+        // 'confirmed' when it all matches, 'disputed' when it doesn't. data holds what they found in the same keys as a
+        // count (laptops_total/ok/faulty, stock rows) plus note and changes ([item, before, now]); short is how many
+        // items were fewer. Their own count that day is then checked against what they found. Photos: attachments of type 'takeover'.
+        "CREATE TABLE IF NOT EXISTS stock_takeovers (
+            id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            client_id INT UNSIGNED NULL,
+            school VARCHAR(190) NOT NULL,
+            user_id INT UNSIGNED NOT NULL,
+            count_src VARCHAR(6) NOT NULL,
+            count_id INT UNSIGNED NOT NULL,
+            count_by INT UNSIGNED NOT NULL,
+            status VARCHAR(10) NOT NULL,
+            data MEDIUMTEXT NOT NULL,
+            short SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+            takeover_date DATE NOT NULL,
+            created_at DATETIME NOT NULL,
+            updated_at DATETIME NULL,
+            UNIQUE KEY uq_user_count (user_id, count_src, count_id),
+            KEY idx_count (count_src, count_id),
+            KEY idx_school (school, takeover_date),
+            KEY idx_count_by (count_by, status)
         ) $t",
     ];
 }

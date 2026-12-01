@@ -6,6 +6,16 @@
   const TYPES = [['school', 'School'], ['company', 'Company'], ['other', 'Other']];
   const typeLabel = (t) => (TYPES.find(([k]) => k === t) || [t, t])[1];
   const mapUrl = (c) => (c.lat !== null && c.lat !== undefined ? `https://maps.google.com/?q=${encodeURIComponent(c.lat + ',' + c.lng)}` : '');
+  /** A school's last stock count in the list: laptops and components, who counted and when. Opens its School stock page. */
+  function stockCell(c) {
+    if (c.type !== 'school') return '';
+    const s = c.stock;
+    if (!s) return `<a data-stock="${c.id}" class="faint" title="No stock count from this school yet">No count yet</a>`;
+    const laptops = s.laptops?.total === '' || s.laptops?.total === null || s.laptops?.total === undefined ? '' : `${esc(s.laptops.total)} laptops · `;
+    return `<a data-stock="${c.id}" title="Counted by ${esc(s.user_name)} on ${esc(fmtDate(s.report_date))}. Open its stock history.">
+      <span style="color:var(--text)">${laptops}${esc(s.components)} parts</span>${+s.short ? ` <span class="pill bad">${s.short} fewer</span>` : ''}
+      <div class="faint">${esc(String(s.user_name).split(/\s+/)[0])}, ${esc(fmtDate(s.report_date, false))}</div></a>`;
+  }
 
   App.route('clients', async (ctx) => {
     const st = { q: '', type: '', all: '' };
@@ -20,15 +30,19 @@
       const r = await api('clients_list', { query: st });
       const box = $('#cl-list', ctx.el);
       if (!r.items.length) { box.innerHTML = App.empty('building-community', 'No clients found', 'Add the schools and companies you work for.'); return; }
-      box.innerHTML = `<div class="table-wrap"><table class="tbl"><thead><tr><th>Client</th><th class="hide-sm">Contact</th><th class="r">Open jobs</th><th class="r">Device faults</th><th class="hide-sm">Last visit</th><th></th></tr></thead><tbody>
+      box.innerHTML = `<div class="table-wrap"><table class="tbl"><thead><tr><th>Client</th><th class="hide-sm">Contact</th><th class="r">Open jobs</th><th class="r">Device faults</th><th>Stock</th><th class="hide-sm">Last visit</th><th></th></tr></thead><tbody>
         ${r.items.map((c) => `<tr class="click" data-c="${c.id}" style="${+c.active ? '' : 'opacity:.55'}">
           <td><div style="font-weight:500">${esc(c.name)}</div><div class="faint small">${esc(typeLabel(c.type))}${c.area ? ' · ' + esc(c.area) : ''}${c.lat !== null ? ' · <i class="ti ti-map-pin"></i>' : ''}</div></td>
           <td class="hide-sm">${esc(c.contact_name)}${c.contact_phone ? `<div class="faint small">${esc(c.contact_phone)}</div>` : ''}</td>
           <td class="r num">${+c.open_jobs || ''}${+c.overdue ? ` <span class="pill bad">${c.overdue} overdue</span>` : ''}</td>
           <td class="r num ${c.faults ? 'bad' : ''}">${c.faults || ''}</td>
+          <td class="small cl-stock">${stockCell(c)}</td>
           <td class="hide-sm small">${c.last_visit ? esc(fmtDate(c.last_visit, false)) : '<span class="faint">—</span>'}</td>
           <td><i class="ti ti-chevron-right faint"></i></td></tr>`).join('')}</tbody></table></div>`;
-      $$('[data-c]', box).forEach((row) => row.addEventListener('click', () => App.go(`clients/${row.dataset.c}`)));
+      $$('[data-c]', box).forEach((row) => row.addEventListener('click', (e) => {
+        const stock = e.target.closest('[data-stock]');
+        App.go(stock ? `stock/${stock.dataset.stock}` : `clients/${row.dataset.c}`);
+      }));
     };
     $('#cl-filters', ctx.el).addEventListener('input', App.debounce((e) => {
       if (!e.target.name) return;
