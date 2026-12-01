@@ -397,7 +397,7 @@
     if (id) {
       const r = (await api('report_get', { query: { id } })).report;
       if (r.lock?.locked) {
-        // Sent more than 2 hours ago: only an admin changes it now, or reopens it on request (editlock.js).
+        // Locked by the edit lock: only an admin changes it now, or reopens it on request (editlock.js).
         ctx.el.innerHTML = `<div class="card card-pad" style="max-width:640px">${App.lockNote(r.lock)}
           <div class="actions" style="justify-content:flex-start">${App.lockButton(r.lock, 'edit', 'btn primary')}<a class="btn" href="#/reports/${id}">Back to the report</a></div></div>`;
         App.bindLock(ctx.el, r.lock, () => App.go(`reports/${id}`));
@@ -781,7 +781,7 @@
     }).join('');
     const extra = d._extra ? `<div class="sec-title">Other imported answers</div>${Object.entries(d._extra).map(([k, v]) =>
       `<div class="qa"><div class="q">${esc(k)}</div><div class="a">${esc(v)}</div></div>`).join('')}` : '';
-    const canEdit = (admin || r.user_id == App.user.id) && !r.lock?.locked; // locked 2 hours after it was sent (editlock.js)
+    const canEdit = (admin || r.user_id == App.user.id) && !r.lock?.locked; // locked a set time after it was sent (editlock.js)
     $('.drawer-head h2', el).textContent = `${r.user_name} · ${fmtDate(r.report_date)}`;
     $('.drawer-body', el).innerHTML = `${r.user_id == App.user.id ? App.lockNote(r.lock) : ''}
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">${App.finishedPill(r.finished)}${flags(r)}${stockPill(d.stock_check?.short)}

@@ -923,7 +923,8 @@ function table_sql(): array
             KEY idx_school (school, takeover_date),
             KEY idx_count_by (count_by, status)
         ) $t",
-        // v36: staff can change what they enter for 2 hours (inc/edit_lock.php). After that they ask an admin here.
+        // v36: staff can change what they enter for a set time, 2 hours unless changed in Settings (inc/edit_lock.php).
+        // After that they ask an admin here.
         // action 'edit' or 'delete'; status 'pending', 'approved' or 'declined'. An approved edit reopens the record to
         // its owner until open_until; an approved delete removes it there and then. label and link keep what the record
         // was and where it opened, so the request still reads right once the record is gone.

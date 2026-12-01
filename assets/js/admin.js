@@ -514,6 +514,15 @@
           <div class="field"><label for="se-st">Items to count</label><textarea id="se-st" name="stock_items" rows="10">${esc((s.stock_items || []).join('\n'))}</textarea>
             <div class="help">One item per line, e.g. <b>Arduino Uno boards</b>.</div></div>
           <button class="btn primary" type="submit">Save stock list</button></form>
+        <form class="card card-pad" id="se-lock" novalidate><h3 style="margin-bottom:4px">Edit lock</h3>
+          <p class="muted small" style="margin-bottom:14px">Staff can change or delete their daily reports, expenses, overtime reports, job requests, lesson plans, class logs and stock takeovers
+            for a while after entering them. After that only an admin can, or they ask on <a href="#/edit-requests">Edit requests</a>.</p>
+          <div class="form-row"><div class="field" data-field="hours"><label for="se-lk">Staff can change what they enter for (hours)</label>
+              <input type="number" id="se-lk" name="hours" min="0.25" max="168" step="0.25" value="${esc(s.edit_lock.hours)}">
+              <div class="help">0.5 is 30 minutes. A change applies straight away, to records already entered too.</div></div>
+            <div class="field" data-field="reopen_hours"><label for="se-lr">An approved request reopens it for (hours)</label>
+              <input type="number" id="se-lr" name="reopen_hours" min="1" max="168" step="1" value="${esc(s.edit_lock.reopen_hours)}"></div></div>
+          <button class="btn primary" type="submit">Save edit lock</button></form>
       </div>`;
     $('#se-att', ctx.el).addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -524,6 +533,18 @@
         Object.assign(App.cfg, { work_start: d.work_start, work_end: d.work_end, late_grace: +d.late_grace || 0 });
         toast('Attendance settings saved');
       } catch (err) { App.fail(err); }
+    });
+    $('#se-lock', ctx.el).addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const d = App.formData(e.target);
+      try {
+        await App.busy(e.submitter, () => api('settings_save', { data: { edit_lock: { hours: d.hours, reopen_hours: d.reopen_hours } } }));
+        App.cfg.edit_lock = { minutes: Math.round(+d.hours * 60), reopen_hours: +d.reopen_hours };
+        toast('Edit lock saved');
+      } catch (err) {
+        if (err.fields) App.showErrors(e.target, err.fields);
+        App.fail(err);
+      }
     });
     $('#se-vis', ctx.el).addEventListener('submit', async (e) => {
       e.preventDefault();

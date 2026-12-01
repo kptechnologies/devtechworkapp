@@ -137,6 +137,7 @@ function public_config(array $me): array
         'work_days'     => work_days(),
         'suspension'    => active_suspension($me['id']),
         'statement_ack_pending' => (bool)statement_ack_pending_row($me['id']),
+        'edit_lock'     => ['minutes' => edit_lock_minutes(), 'reopen_hours' => edit_reopen_hours()],
     ] + (is_admin($me) ? [
         'company_categories' => company_categories(),
         'project_categories' => project_categories(),
@@ -288,14 +289,14 @@ function act_attachment_delete(array $in, array $me): void
                 fail('This expense has been reviewed, so its receipts are locked.', 403);
             }
         }
-        // Files on a record are part of it: two hours after it was entered only an admin can remove them (inc/edit_lock.php).
+        // Files on a record are part of it: once the record is locked only an admin can remove them (inc/edit_lock.php).
         $lockType = ['report' => 'report', 'txn' => 'expense', 'overtime' => 'overtime', 'lprep' => 'lesson_plan', 'lplan' => 'lesson_plan',
             'lclass' => 'lesson_class', 'lwork' => 'lesson_class'][$a['owner_type']] ?? null;
         if ($lockType) {
             require_unlocked($lockType, (int)$a['owner_id'], $me);
         }
-        if ($a['owner_type'] === 'jobnote' && strtotime($a['created_at']) < time() - EDIT_LOCK_MINUTES * 60) {
-            fail('Photos on a job update can’t be removed more than 2 hours after they were posted. Ask an admin to remove it.', 403);
+        if ($a['owner_type'] === 'jobnote' && strtotime($a['created_at']) < time() - edit_lock_minutes() * 60) {
+            fail('Photos on a job update can’t be removed more than ' . edit_lock_label() . ' after they were posted. Ask an admin to remove it.', 403);
         }
         if ($a['owner_type'] === 'query') {
             $st = q('SELECT status FROM staff_queries WHERE id = ?', [$a['owner_id']])->fetchColumn();

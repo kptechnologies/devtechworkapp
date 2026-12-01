@@ -384,7 +384,7 @@ function act_report_save(array $in, array $me): void
     $id = (int)($in['id'] ?? 0);
     $existing = $id ? load_report($id, $me) : null;
     if ($existing) {
-        require_unlocked('report', $id, $me); // two hours after it was sent, only an admin changes it (inc/edit_lock.php)
+        require_unlocked('report', $id, $me); // once locked, only an admin changes it (inc/edit_lock.php)
     }
     [$data, $errors] = clean_report((array)($in['data'] ?? []), $existing['data'] ?? null);
     $handover = handover_uploads($data, $existing, $errors);

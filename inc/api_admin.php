@@ -240,6 +240,7 @@ function act_settings_get(array $in, array $me): void
         'fault_types' => fault_types(),
         'stock_items' => stock_items(),
         'require_signoff' => setting('require_signoff') !== false,
+        'edit_lock' => ['hours' => edit_lock_minutes() / 60, 'reopen_hours' => edit_reopen_hours()],
         'pay_rules' => pay_rules(),
         'portal_visibility' => portal_visibility_company(),
         'visibility_categories' => statement_categories(),
@@ -384,6 +385,19 @@ function act_settings_save(array $in, array $me): void
     }
     if (isset($in['daily_allowance_default'])) {
         save_setting('daily_allowance_default', money_in($in['daily_allowance_default']));
+    }
+    if (isset($in['edit_lock']) && is_array($in['edit_lock'])) {
+        // How long staff can change what they enter, and how long an approved request reopens it (inc/edit_lock.php).
+        $hours = $in['edit_lock']['hours'] ?? '';
+        $minutes = is_numeric($hours) ? (int)round((float)$hours * 60) : 0;
+        if ($minutes < 15 || $minutes > 10080) {
+            json_out(['ok' => false, 'error' => 'Enter between 0.25 hours (15 minutes) and 168 hours (a week).', 'fields' => ['hours' => 'Between 0.25 and 168 hours.']], 422);
+        }
+        $reopen = $in['edit_lock']['reopen_hours'] ?? '';
+        if (!is_numeric($reopen) || (int)$reopen != $reopen || (int)$reopen < 1 || (int)$reopen > 168) {
+            json_out(['ok' => false, 'error' => 'Enter a whole number of hours, from 1 to 168.', 'fields' => ['reopen_hours' => 'A whole number from 1 to 168.']], 422);
+        }
+        save_setting('edit_lock', ['minutes' => $minutes, 'reopen_hours' => (int)$reopen]);
     }
     if (isset($in['smtp']) && is_array($in['smtp'])) {
         $old = setting('smtp') ?: [];

@@ -493,7 +493,7 @@ function act_stock_takeover_save(array $in, array $me): void
     }
     $old = q('SELECT id, takeover_date, status, data FROM stock_takeovers WHERE user_id = ? AND count_src = ? AND count_id = ?',
         [$me['id'], $src, $count['id']])->fetch();
-    // A check can be changed on the day, within two hours, unless an admin has reopened it (inc/edit_lock.php).
+    // A check can be changed on the day, until the edit lock, unless an admin has reopened it (inc/edit_lock.php).
     if ($old && !edit_reopened_until('takeover', (int)$old['id'], (int)$me['id'])) {
         require_unlocked('takeover', (int)$old['id'], $me);
         if ($old['takeover_date'] !== today()) {

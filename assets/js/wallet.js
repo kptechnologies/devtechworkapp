@@ -140,7 +140,7 @@
     try { t = (await api('txn_get', { query: { id } })).txn; } catch (e) { App.closeTop(); App.fail(e); return; }
     const admin = isAdmin();
     const mine = t.user_id == App.user.id;
-    // Staff change or delete an unreviewed expense for 2 hours after entering it; then they ask an admin (editlock.js).
+    // Staff change or delete an unreviewed expense until the edit lock; then they ask an admin (editlock.js).
     const editable = t.kind === 'debit' && (admin || (mine && ['posted', 'queried'].includes(t.status) && !t.lock?.locked));
     const deletable = admin || (editable && !t.lock?.delete_locked);
     const sign = t.kind === 'credit' ? 1 : t.kind === 'adjust' ? Math.sign(t.effect) : -1;

@@ -1,9 +1,20 @@
-/* DevTech Staff Portal — the two-hour edit lock: staff change what they enter for 2 hours, then ask an admin (inc/edit_lock.php) */
+/* DevTech Staff Portal — the edit lock: staff change what they enter for a set time (Settings → Edit lock), then ask an admin (inc/edit_lock.php) */
 (() => {
   const { $, $$, esc, api, toast, fmtDateTime, ago, isAdmin } = App;
 
   const STATUS = { pending: ['Waiting', 'out'], approved: ['Approved', 'in'], declined: ['Declined', 'bad'] };
   const ICONS = { report: 'clipboard-text', expense: 'receipt', overtime: 'clock-plus', job: 'clipboard-list', lesson_plan: 'school', lesson_class: 'chalkboard', takeover: 'package' };
+
+  /** How long staff can change what they enter, in words: "2 hours", "30 minutes", "1 hour 30 minutes". */
+  const lockTime = () => {
+    const min = App.cfg.edit_lock?.minutes || 120, h = Math.floor(min / 60), m = min % 60;
+    return [h ? `${h} hour${h === 1 ? '' : 's'}` : '', m ? `${m} minute${m === 1 ? '' : 's'}` : ''].filter(Boolean).join(' ');
+  };
+  /** How long an approved request reopens a record: "a day", "an hour", "48 hours". */
+  const reopenTime = () => {
+    const h = App.cfg.edit_lock?.reopen_hours || 24;
+    return h === 24 ? 'a day' : h === 1 ? 'an hour' : `${h} hours`;
+  };
 
   /**
    * One line about a record's lock for its owner: how long they can still change it, that an admin reopened it, or that
@@ -17,7 +28,7 @@
     if (!lock.locked) return '';
     if (r?.status === 'pending') return `<div class="note-box warn lock-note"><i class="ti ti-lock"></i> Locked. You asked an admin ${esc(ago(r.created_at))} to let you ${esc(r.action)} it; waiting for an answer.</div>`;
     const declined = r?.status === 'declined' ? ` Your last request was declined${r.decision_note ? ': ' + esc(r.decision_note) : '.'}` : '';
-    return `<div class="note-box lock-note"><i class="ti ti-lock"></i> Locked: it was entered more than 2 hours ago. ${lock.can_request ? 'Ask an admin if it needs changing.' : 'Only an admin can change it now.'}${declined}</div>`;
+    return `<div class="note-box lock-note"><i class="ti ti-lock"></i> Locked: it was entered more than ${esc(lockTime())} ago. ${lock.can_request ? 'Ask an admin if it needs changing.' : 'Only an admin can change it now.'}${declined}</div>`;
   };
 
   /** "Ask to edit" (or "Ask to delete") for a locked record its owner can ask about; '' otherwise. */
@@ -33,7 +44,7 @@
   /** Ask an admin to reopen a locked record (or delete it), saying why. */
   App.askEdit = async (type, id, action = 'edit', done = null, why = '') => {
     const reason = await App.confirm(action === 'delete' ? 'Ask an admin to delete this' : 'Ask an admin to let you edit this',
-      `${why ? esc(why) + '<br><br>' : ''}${action === 'delete' ? 'If an admin agrees, it is deleted straight away.' : 'If an admin agrees, you can change it for the next day.'} You'll get a notification either way.`,
+      `${why ? esc(why) + '<br><br>' : ''}${action === 'delete' ? 'If an admin agrees, it is deleted straight away.' : `If an admin agrees, you can change it for ${reopenTime()}.`} You'll get a notification either way.`,
       { ok: 'Send request', input: { label: action === 'delete' ? 'Why should it be deleted?' : 'What needs changing, and why?', required: true, requiredMsg: 'Say what needs changing and why.' } });
     if (!reason) return;
     try {
@@ -56,8 +67,9 @@
     const admin = isAdmin();
     ctx.el.innerHTML = `
       <div class="page-head"><div><h1>Edit requests</h1><p class="muted">${admin
-        ? 'Staff can change what they enter for 2 hours. After that they ask here. Approving an edit reopens the record to them for a day; approving a delete removes it.'
-        : 'Your requests to change records you entered more than 2 hours ago.'}</p></div></div>
+        ? `Staff can change what they enter for ${esc(lockTime())}. After that they ask here. Approving an edit reopens the record to them for ${reopenTime()}; approving a delete removes it.
+          ${App.isAdmin() ? 'Change these times under <a href="#/settings">Settings → Edit lock</a>.' : ''}`
+        : `Your requests to change records you entered more than ${esc(lockTime())} ago.`}</p></div></div>
       <div class="seg" id="er-tabs" style="margin-bottom:12px">
         <button data-s="pending" class="${show === 'pending' ? 'on' : ''}"><i class="ti ti-hourglass"></i> Waiting</button>
         <button data-s="answered" class="${show === 'answered' ? 'on' : ''}"><i class="ti ti-checks"></i> Answered</button></div>
@@ -109,7 +121,7 @@
     const approve = btn.dataset.decide === 'approve';
     const del = btn.dataset.del === '1';
     const note = await App.confirm(approve ? (del ? 'Delete this record?' : 'Reopen this record?') : 'Decline this request?',
-      approve ? (del ? 'It is deleted now and the staff member is told. This can\'t be undone.' : 'The staff member can change it for the next day and is told so.')
+      approve ? (del ? 'It is deleted now and the staff member is told. This can\'t be undone.' : `The staff member can change it for ${reopenTime()} and is told so.`)
         : 'The record stays locked and the staff member is told.',
       { ok: approve ? (del ? 'Delete' : 'Approve') : 'Decline', danger: !approve || del, input: { label: 'Note to the staff member (optional)', placeholder: approve ? '' : 'Say why, or what to do instead' } });
     if (note === null) return;
