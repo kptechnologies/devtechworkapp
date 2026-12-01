@@ -41,7 +41,7 @@
   }, { title: 'Clients', admin: true, live: true });
 
   const CTABS = [['open', 'Open jobs', 'clipboard-list'], ['history', 'Job history', 'history'], ['signoffs', 'Sign-offs', 'signature'],
-    ['reports', 'Reports', 'clipboard-text'], ['devices', 'Device faults', 'device-laptop'], ['docs', 'Documents', 'files'], ['notes', 'Notes', 'notes']];
+    ['reports', 'Reports', 'clipboard-text'], ['stock', 'Stock', 'package'], ['devices', 'Device faults', 'device-laptop'], ['docs', 'Documents', 'files'], ['notes', 'Notes', 'notes']];
 
   App.route('clients/:id', async (ctx) => {
     let tab = 'open';
@@ -101,6 +101,10 @@
         } else if (tab === 'docs') {
           body.innerHTML = '';
           App.schoolDocs(body, { client_id: c.id });
+          return;
+        } else if (tab === 'stock') {
+          body.innerHTML = App.loading();
+          App.schoolStock(body, c.id).catch((e) => { body.innerHTML = App.empty('alert-triangle', 'Couldn\'t load the stock', e.message); });
           return;
         } else {
           html = `<div class="card card-pad">${c.notes ? `<p style="white-space:pre-wrap">${esc(c.notes)}</p>` : '<p class="faint">No notes. Use Edit to add access instructions, gate codes, lab locations and so on.</p>'}</div>`;

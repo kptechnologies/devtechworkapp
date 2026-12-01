@@ -214,19 +214,27 @@ function previous_handover(string $location, string $date, int $excludeId = 0): 
     }
     $order = $excludeId ? 'AND (r.report_date < ? OR (r.report_date = ? AND r.id < ?))' : 'AND r.report_date <= ?';
     $params = $excludeId ? [$location, $date, $date, $excludeId] : [$location, $date];
-    $r = q("SELECT r.id, r.user_id, u.name AS user_name, r.report_date, r.created_at, r.data FROM reports r JOIN users u ON u.id = r.user_id
-            WHERE r.location = ? $order AND r.data LIKE '%\"stock\":[{%'
-            ORDER BY r.report_date DESC, r.created_at DESC, r.id DESC LIMIT 1", $params)->fetch();
+    $r = q('SELECT ' . HANDOVER_COLS . " WHERE r.location = ? $order AND " . HANDOVER_HAS_STOCK . '
+            ORDER BY r.report_date DESC, r.created_at DESC, r.id DESC LIMIT 1', $params)->fetch();
     if (!$r) {
         return null;
     }
+    return handover_entry($r) + ['photos' => handover_photos([(int)$r['id']])[(int)$r['id']] ?? []];
+}
+
+/** Reports with a stock count, and the columns handover_entry() reads. */
+const HANDOVER_COLS = 'r.id, r.user_id, u.name AS user_name, r.report_date, r.created_at, r.data FROM reports r JOIN users u ON u.id = r.user_id';
+const HANDOVER_HAS_STOCK = "r.data LIKE '%\"stock\":[{%'";
+
+/** One stock count from a report row (HANDOVER_COLS): who counted, when, the laptops and each item. */
+function handover_entry(array $r): array
+{
     $d = json_decode($r['data'], true) ?: [];
     return [
         'id' => (int)$r['id'], 'user_id' => (int)$r['user_id'], 'user_name' => $r['user_name'],
         'report_date' => $r['report_date'], 'created_at' => $r['created_at'],
         'laptops' => ['total' => $d['laptops_total'] ?? '', 'ok' => $d['laptops_ok'] ?? '', 'faulty' => $d['laptops_faulty'] ?? ''],
         'stock' => array_values((array)($d['stock'] ?? [])),
-        'photos' => handover_photos([(int)$r['id']])[(int)$r['id']] ?? [],
     ];
 }
 
@@ -382,6 +390,9 @@ function act_report_save(array $in, array $me): void
         }
         // Email admins only when something needs attention.
         notify_managers('report', $title, $body, 'reports/' . $id, (bool)$flags);
+        if ($data['stock'] && $data['location'] !== '') {
+            notify_stock_count($data, $me); // the other staff at that school (inc/api_inventory.php)
+        }
     }
     json_out(['ok' => true, 'id' => $id, 'user_id' => $ownerId]);
 }

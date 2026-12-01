@@ -15,6 +15,7 @@ require __DIR__ . '/inc/api_lessons.php';
 require __DIR__ . '/inc/api_learning.php';
 require __DIR__ . '/inc/api_timetable.php';
 require __DIR__ . '/inc/api_school_docs.php';
+require __DIR__ . '/inc/api_inventory.php';
 require __DIR__ . '/inc/api_memos.php';
 require __DIR__ . '/inc/api_notices.php';
 require __DIR__ . '/inc/api_ideas.php';
@@ -67,7 +68,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $public = ['session', 'login', 'reminder_act'];
-$getAllowed = ['session', 'pulse', 'statement_ack_pending', 'statement_acks', 'home', 'notifications', 'reports_list', 'reports_feed', 'report_get', 'report_handover', 'issues', 'wallet', 'txn_get',
+$getAllowed = ['session', 'pulse', 'statement_ack_pending', 'statement_acks', 'home', 'notifications', 'reports_list', 'reports_feed', 'report_get', 'report_handover', 'stock_schools', 'stock_school', 'issues', 'wallet', 'txn_get',
     'ledger', 'balances', 'requests_list', 'dashboard', 'users_list', 'settings_get', 'reports_export', 'ledger_export',
     'jobs_list', 'job_get', 'jobs_export', 'jobs_due', 'staff_profile', 'tools_list', 'tools_export', 'tool_get', 'attendance_today', 'attendance_list', 'attendance_export',
     'attendance_report', 'attendance_report_export', 'clients_list', 'client_get', 'payroll_list', 'payroll_detail', 'payroll_export',

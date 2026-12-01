@@ -2,7 +2,7 @@
 /** Database tables (MySQL 5.7+ / MariaDB 10.3+). Safe to run repeatedly. */
 
 /** Bump when table_sql() or column_sql() changes; ensure_schema() then upgrades existing installs. */
-const SCHEMA_VERSION = 31;
+const SCHEMA_VERSION = 32;
 function table_sql(): array
 {
     $t = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
@@ -53,7 +53,8 @@ function table_sql(): array
             created_at DATETIME NOT NULL,
             updated_at DATETIME NULL,
             KEY idx_user_date (user_id, report_date),
-            KEY idx_date (report_date)
+            KEY idx_date (report_date),
+            KEY idx_location (location, report_date)
         ) $t",
         "CREATE TABLE IF NOT EXISTS wallet_txns (
             id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,

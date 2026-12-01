@@ -54,8 +54,8 @@ function stock_items(): array
 }
 
 /**
- * Who may see a school's handover photos (they can show pupils): management, staff assigned to the school,
- * and staff who have reported from it, so whoever takes over can see what was left.
+ * Who may see a school's handover photos and stock (they can show pupils): management, staff assigned to the school,
+ * staff going there today, and staff who have reported from it, so whoever takes over can see what was left.
  */
 function can_view_handover(string $location, array $me): bool
 {
@@ -65,7 +65,55 @@ function can_view_handover(string $location, array $me): bool
     if (in_array(mb_strtolower($location), array_map('mb_strtolower', $me['schools'] ?? []), true)) {
         return true;
     }
+    if (isset(schools_today($me['id'])[mb_strtolower($location)])) {
+        return true;
+    }
     return (bool)q('SELECT 1 FROM reports WHERE user_id = ? AND location = ? LIMIT 1', [$me['id'], $location])->fetchColumn();
+}
+
+/**
+ * Schools a staff member is going to (or is at) today, and why: a class on their timetable, a lesson planned there,
+ * a job order or task due there, or a clock-in there. Only schools in the clients directory count.
+ * Returns [lowercase name => ['name' => name, 'why' => [reason, ...]]].
+ */
+function schools_today(int $uid, ?string $date = null): array
+{
+    static $cache = [];
+    $date = $date ?? today();
+    if (isset($cache["$uid@$date"])) {
+        return $cache["$uid@$date"];
+    }
+    $rows = q("SELECT c.name, CONCAT('Class at ', DATE_FORMAT(t.start_time, '%H:%i'), IF(t.class_name <> '', CONCAT(' (', t.class_name, ')'), '')) AS why, CONCAT('0', t.start_time) AS sort
+            FROM timetable_slots t JOIN clients c ON c.name = t.school AND c.type = 'school'
+            WHERE t.teacher_id = ? AND t.day = ? AND t.active = 1
+        UNION ALL
+        SELECT c.name, CONCAT('Lesson: ', p.topic), '1' FROM lesson_plans p JOIN clients c ON c.name = p.school AND c.type = 'school'
+            WHERE p.user_id = ? AND p.planned_date = ? AND p.status IN ('assigned','submitted','approved','returned')
+            AND (p.slot_id IS NULL OR NOT EXISTS (SELECT 1 FROM timetable_slots s WHERE s.id = p.slot_id AND s.teacher_id = p.user_id AND s.day = ? AND s.active = 1))
+        UNION ALL
+        SELECT c.name, CONCAT('Job due today: ', j.title), '2' FROM jobs j JOIN clients c ON c.id = j.client_id AND c.type = 'school'
+            JOIN job_assignees a ON a.job_id = j.id AND a.user_id = ? AND a.removed_at IS NULL
+            WHERE j.status IN ('open','in_progress','returned') AND j.due_date = ?
+        UNION ALL
+        SELECT c.name, CONCAT('Task due today: ', x.title), '2' FROM job_tasks x JOIN job_task_assignees a ON a.task_id = x.id AND a.user_id = ?
+            JOIN jobs j ON j.id = x.job_id AND j.status IN ('open','in_progress','returned') JOIN clients c ON c.id = j.client_id AND c.type = 'school'
+            WHERE x.status = 'open' AND x.due_date = ?
+        UNION ALL
+        SELECT c.name, CONCAT('Clocked in at ', DATE_FORMAT(MIN(a.in_at), '%H:%i')), '3' FROM attendance a JOIN clients c ON c.name = a.location AND c.type = 'school'
+            WHERE a.user_id = ? AND a.work_date = ? GROUP BY c.name
+        ORDER BY sort",
+        [$uid, (int)date('N', strtotime($date)), $uid, $date, (int)date('N', strtotime($date)), $uid, $date, $uid, $date, $uid, $date])->fetchAll();
+    $out = [];
+    foreach ($rows as $r) {
+        $k = mb_strtolower($r['name']);
+        $out[$k]['name'] = $r['name'];
+        $out[$k]['why'][] = $r['why'];
+    }
+    foreach ($out as &$s) {
+        $s['why'] = array_values(array_unique($s['why']));
+    }
+    unset($s);
+    return $cache["$uid@$date"] = $out;
 }
 
 const DEVICE_STATUS =['Fixed', 'Partially fixed', 'Pending – needs parts', 'Pending – needs follow-up', 'Could not fix'];

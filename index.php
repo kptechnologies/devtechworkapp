@@ -36,6 +36,7 @@ $name = htmlspecialchars((string)cfg('app_name'), ENT_QUOTES);
 <script src="<?= $v('assets/js/jobs.js') ?>"></script>
 <script src="<?= $v('assets/js/people.js') ?>"></script>
 <script src="<?= $v('assets/js/clients.js') ?>"></script>
+<script src="<?= $v('assets/js/inventory.js') ?>"></script>
 <script src="<?= $v('assets/js/payroll.js') ?>"></script>
 <script src="<?= $v('assets/js/overtime.js') ?>"></script>
 <script src="<?= $v('assets/js/company.js') ?>"></script>

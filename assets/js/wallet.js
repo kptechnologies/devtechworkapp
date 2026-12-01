@@ -39,6 +39,7 @@
             <div id="home-weekly"></div>
             <div id="home-push"></div>
             <div id="home-clock"></div>
+            <div id="home-stock"></div>
             ${heroHtml(r.wallet)}
             <div class="quick">
               <button data-act="expense"><i class="ti ti-receipt out"></i>Add expense</button>
@@ -75,6 +76,7 @@
       App.renderPushPrompt?.($('#home-push', ctx.el));
       App.renderClockCard?.($('#home-clock', ctx.el));
       App.renderMyJobs?.($('#home-jobs', ctx.el));
+      App.renderStockCard?.($('#home-stock', ctx.el));
     };
     ctx.refresh = () => load().catch(() => {});
     await load();

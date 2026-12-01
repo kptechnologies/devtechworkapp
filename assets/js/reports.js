@@ -228,6 +228,7 @@
       ${stockCheckHtml(d.stock_check)}${stockListHtml(d)}${hoPhotosHtml(photos)}</div>`;
   }
   const stockPill = (d) => (d.stock_check?.short ? '<span class="pill bad" title="Fewer items than the last handover at this school"><i class="ti ti-package-off"></i>Stock short</span>' : '');
+  Object.assign(App, { stockListHtml, hoPhotosHtml }); // the School stock page (inventory.js) shows counts the same way
   function lastHandoverHtml(h) {
     if (!h) {
       return `<div class="sr-label"><i class="ti ti-arrows-exchange"></i>Last handover here</div>

@@ -17,6 +17,7 @@ require __DIR__ . '/inc/api_overtime.php';
 require __DIR__ . '/inc/api_lessons.php';
 require __DIR__ . '/inc/api_learning.php';
 require __DIR__ . '/inc/api_timetable.php';
+require __DIR__ . '/inc/api_inventory.php';
 require __DIR__ . '/inc/reminders.php';
 require __DIR__ . '/inc/due_reminders.php';
 require __DIR__ . '/inc/api_clock_problems.php';
