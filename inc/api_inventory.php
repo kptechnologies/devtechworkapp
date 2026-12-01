@@ -145,7 +145,11 @@ function act_stock_school(array $in, array $me): void
     $counts = with_stock_photos($counts);
     // Items in the order staff count them (Settings > Handover stock list), then anything else that was counted.
     $items = [];
-    foreach (array_merge(stock_items(), ...array_map(fn($x) => array_column($x['stock'], 'item'), $counts ?: [[]])) as $name) {
+    $names = stock_items();
+    foreach ($counts as $x) {
+        $names = array_merge($names, array_column($x['stock'], 'item'));
+    }
+    foreach ($names as $name) {
         $k = mb_strtolower(trim((string)$name));
         if ($k !== '' && !isset($items[$k])) {
             $items[$k] = $name;
