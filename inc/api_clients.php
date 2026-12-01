@@ -84,6 +84,7 @@ function act_clients_list(array $in, array $me): void
     foreach ($rows as &$r) {
         $r['id'] = (int)$r['id'];
         $r['faults'] = count($faults[$r['name']] ?? []);
+        $r['stock'] = $r['type'] === 'school' ? stock_last($r['name']) : null; // the last count in the Handover step
     }
     json_out(['ok' => true, 'items' => $rows]);
 }

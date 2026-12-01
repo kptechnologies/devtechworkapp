@@ -200,6 +200,9 @@
   const HO_PHOTOS = [['photo_front', 'Front of the class'], ['photo_back', 'Back of the class'], ['photo_kit', 'Components left behind']];
   const hasValue = (v) => v !== '' && v !== undefined && v !== null;
   function hoPhotosHtml(photos) {
+    // An admin's stock record has a plain list of photos; a report has one per Handover question.
+    if (Array.isArray(photos)) return photos.length ? `<div class="ho-photos">${photos.map((f) => `<figure><div class="thumb" data-file="${f.id}" data-img="1" data-video="0" title="Photo">
+      <img src="file.php?id=${f.id}${f.thumb ? '&thumb=1' : ''}" alt="Stock photo" loading="lazy"></div></figure>`).join('')}</div>` : '';
     const list = HO_PHOTOS.filter(([fid]) => photos?.[fid]);
     return list.length ? `<div class="ho-photos">${list.map(([fid, label]) => {
       const f = photos[fid];
@@ -214,15 +217,22 @@
     return laptops + (rows.length ? `<ul class="ho-stock">${rows.map((r) => `<li><span>${esc(r.item)}</span><b class="num">${esc(r.count)}</b>${
       r.note ? `<span class="faint small">${esc(r.note)}</span>` : ''}</li>`).join('')}</ul>` : '');
   }
-  /** How this count compares with the last handover at the school (worked out by the server when the report was saved). */
+  /**
+   * How this count compares with the last handover at the school (worked out by the server when the report was saved).
+   * c.takeover: the sender checked that handover when they arrived, so this count is compared with what they found then.
+   */
   function stockCheckHtml(c) {
     if (!c) return '';
     const fmt = (x) => `${esc(x.item)} ${esc(x.before)} → ${esc(x.now)}`;
-    const who = `${esc(c.by)}’s count on ${esc(fmtDate(c.date))}`;
-    if (!c.changes.length) return `<div class="ho-check in"><i class="ti ti-circle-check"></i><div>Matches ${who}.</div></div>`;
+    const count = `${esc(c.by)}’s ${c.source === 'admin' ? 'record' : 'count'} on ${esc(fmtDate(c.date))}`;
+    const who = c.takeover ? `what was found at takeover from ${count}` : count;
+    const t = c.takeover;
+    const before = t?.status === 'disputed' && t.short ? `<div class="ho-check info"><i class="ti ti-arrows-exchange"></i><div>At takeover, ${t.short} item${t.short === 1 ? ' was' : 's were'}
+      already fewer than ${count}. ${t.short === 1 ? 'That stays' : 'Those stay'} on that handover.</div></div>` : '';
+    if (!c.changes.length) return `${before}<div class="ho-check in"><i class="ti ti-circle-check"></i><div>Matches ${who}.</div></div>`;
     const down = c.changes.filter((x) => x.now < x.before);
     const up = c.changes.filter((x) => x.now > x.before);
-    return `<div class="ho-check ${down.length ? 'bad' : 'info'}"><i class="ti ti-${down.length ? 'alert-triangle' : 'info-circle'}"></i><div>
+    return `${before}<div class="ho-check ${down.length ? 'bad' : 'info'}"><i class="ti ti-${down.length ? 'alert-triangle' : 'info-circle'}"></i><div>
       ${down.length ? `<b>Fewer than ${who}:</b> ${down.map(fmt).join(' · ')}` : `<b>More than ${who}:</b> ${up.map(fmt).join(' · ')}`}
       ${down.length && up.length ? `<div>More than before: ${up.map(fmt).join(' · ')}</div>` : ''}</div></div>`;
   }
@@ -232,16 +242,34 @@
     return `<div class="sr-sec"><div class="sr-label"><i class="ti ti-package"></i>Handover: left at the school</div>
       ${stockCheckHtml(d.stock_check)}${stockListHtml(d)}${hoPhotosHtml(photos)}</div>`;
   }
-  const stockPill = (d) => (d.stock_check?.short ? '<span class="pill bad" title="Fewer items than the last handover at this school"><i class="ti ti-package-off"></i>Stock short</span>' : '');
+  /** n: how many items are fewer than the last handover (a report's stock_check.short, or stock_short in lists). */
+  const stockPill = (n) => (+n > 0 ? `<span class="pill bad" title="${+n} item${+n === 1 ? '' : 's'} fewer than the last handover at this school"><i class="ti ti-package-off"></i>Stock short</span>` : '');
+  Object.assign(App, { stockListHtml, hoPhotosHtml }); // the School stock page (inventory.js) shows counts the same way
   function lastHandoverHtml(h) {
     if (!h) {
       return `<div class="sr-label"><i class="ti ti-arrows-exchange"></i>Last handover here</div>
         <p class="small muted">No earlier count at this school yet. Yours will be the first, so whoever comes next can check against it.</p>`;
     }
     const l = h.laptops || {};
+    const t = h.takeover || {};
     return `<div class="sr-label"><i class="ti ti-arrows-exchange"></i>Last handover here</div>
-      <p class="small"><b>${esc(h.user_name)}</b> left this on ${esc(fmtDate(h.report_date))}. Check what you find against it, and say in your work note if anything is missing.</p>
-      ${stockListHtml({ laptops_total: l.total, laptops_ok: l.ok, laptops_faulty: l.faulty, stock: h.stock })}${hoPhotosHtml(h.photos)}`;
+      <p class="small"><b>${esc(h.user_name)}</b> ${h.source === 'admin' ? `recorded this (${esc(String(h.reason_label || 'stock record').toLowerCase())})` : 'left this'} on ${esc(fmtDate(h.report_date))}.
+        ${t.mine || t.can ? '' : 'Check what you find against it, and say in your work note if anything is missing.'}</p>
+      ${h.note ? `<p class="small muted" style="white-space:pre-wrap">${esc(h.note)}</p>` : ''}${stockListHtml({ laptops_total: l.total, laptops_ok: l.ok, laptops_faulty: l.faulty, stock: h.stock })}${hoPhotosHtml(h.photos)}
+      ${takeoverStateHtml(t)}`;
+  }
+  /** In the Handover step: the sender's takeover check of the last handover, or a prompt to make it. */
+  function takeoverStateHtml(t) {
+    const m = t.mine;
+    if (m) {
+      const ok = m.status === 'confirmed';
+      return `<div class="ho-check ${ok ? 'in' : 'bad'} ho-tk"><i class="ti ti-${ok ? 'circle-check' : 'alert-triangle'}"></i><div>
+        ${t.self ? 'You' : 'They'} ${ok ? 'confirmed this when taking over' : `found ${m.short ? `${m.short} item${m.short === 1 ? '' : 's'} fewer` : 'it different'} when taking over`} (${esc(fmtDateTime(m.at))}).
+        ${t.self ? 'Your count is checked against what you found.' : ''}</div>${t.can ? '<button type="button" class="btn sm" data-ho-takeover>Change</button>' : ''}</div>`;
+    }
+    return t.can ? `<div class="ho-check out ho-tk"><i class="ti ti-clipboard-check"></i><div><b>Did you check this when you arrived?</b>
+      Confirm what you found, so anything already missing stays on that handover and not on you.</div>
+      <button type="button" class="btn sm primary" data-ho-takeover>Confirm takeover</button></div>` : '';
   }
 
   /* ------------------------------------------------------ field renderer */
@@ -507,8 +535,17 @@
       $('.step-title', form).after(panel);
       const h = await lastHandover();
       if (!panel.isConnected) return; // moved to another step
-      panel.innerHTML = lastHandoverHtml(h);
-      App.bindGallery(panel);
+      // Confirm takeover (inventory.js) opens over the report; the panel then shows the check.
+      const paint = (x) => {
+        panel.innerHTML = lastHandoverHtml(x);
+        App.bindGallery(panel);
+        $('[data-ho-takeover]', panel)?.addEventListener('click', () => App.takeoverStock({ school: { name: data.location }, count: x, mine: x.takeover?.mine }, async () => {
+          delete hoCache[`${data.location}|${data.report_date}`];
+          const again = await lastHandover();
+          if (panel.isConnected) paint(again);
+        }));
+      };
+      paint(h);
       // Start from the items left here last time (plus anything new on the list), unless counting has begun.
       if (!id && h?.stock?.length && untouched() && box.isConnected) {
         rerenderRows(stockField, box, blankList([...new Set([...h.stock.map((r) => r.item), ...listed])]));
@@ -678,12 +715,12 @@
             ${admin ? `<td>${esc(x.user_name)}</td>` : ''}<td>${esc(x.location)}</td><td class="ellipsis">${esc(x.work_type)}</td>
             <td>${App.finishedPill(x.finished)}</td><td class="r num">${x.classes_taught || ''}</td>
             <td class="r num ${x.laptops_faulty > 0 ? 'bad' : ''}">${x.laptops_faulty || ''}</td>
-            <td>${flags(x)}</td><td class="faint">${x.files ? `<i class="ti ti-paperclip"></i>${x.files}` : ''}</td></tr>`).join('')}
+            <td>${flags(x)} ${stockPill(x.stock_short)}</td><td class="faint">${x.files ? `<i class="ti ti-paperclip"></i>${x.files}` : ''}</td></tr>`).join('')}
           </tbody></table></div>
         <ul class="list mobile-only">${items.map((x) => `<li class="li" data-id="${x.id}">
-          <div class="li-icon tone-brand"><i class="ti ti-clipboard-text"></i></div>
+          <div class="li-icon ${+x.stock_short ? 'tone-bad' : 'tone-brand'}"><i class="ti ti-${+x.stock_short ? 'package-off' : 'clipboard-text'}"></i></div>
           <div class="main-col"><div class="t">${admin ? esc(x.user_name) + ' · ' : ''}${esc(fmtDate(x.report_date))}</div>
-          <div class="s">${esc(x.location)} · ${esc(x.work_type)}</div></div>${App.finishedPill(x.finished)}</li>`).join('')}</ul>`;
+          <div class="s">${+x.stock_short ? '<b class="bad">Stock short</b> · ' : ''}${esc(x.location)} · ${esc(x.work_type)}</div></div>${App.finishedPill(x.finished)}</li>`).join('')}</ul>`;
       $$('[data-id]', box).forEach((row) => row.addEventListener('click', () => openReport(+row.dataset.id)));
     };
     $('#rp-filters', ctx.el).addEventListener('input', App.debounce((e) => {
@@ -740,7 +777,7 @@
     const canEdit = admin || r.user_id == App.user.id;
     $('.drawer-head h2', el).textContent = `${r.user_name} · ${fmtDate(r.report_date)}`;
     $('.drawer-body', el).innerHTML = `
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">${App.finishedPill(r.finished)}${flags(r)}${stockPill(d)}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">${App.finishedPill(r.finished)}${flags(r)}${stockPill(d.stock_check?.short)}
         ${r.issues_closed == 1 ? '<span class="pill in"><i class="ti ti-check"></i>Handled</span>' : ''}</div>
       <dl class="kv" style="margin-bottom:6px"><dt>School</dt><dd>${esc(r.location)}</dd><dt>Did today</dt><dd>${esc(r.work_type)}</dd>
         <dt>Hours</dt><dd>${esc(d.check_in || '—')} – ${esc(d.check_out || '—')}</dd>
@@ -779,7 +816,7 @@
     return `<article class="card sr-card">
       <header class="sr-head"><div class="avatar">${esc(App.initials(r.user_name))}</div>
         <div class="main-col"><a class="t" href="#/staff/${r.user_id}">${esc(r.user_name)}</a><div class="s">${meta}</div></div>
-        <div class="sr-pills">${App.finishedPill(r.finished)}${flags(r)}${stockPill(d)}${r.late ? '<span class="pill out" title="Sent after the daily deadline">Late</span>' : ''}</div></header>
+        <div class="sr-pills">${App.finishedPill(r.finished)}${flags(r)}${stockPill(d.stock_check?.short)}${r.late ? '<span class="pill out" title="Sent after the daily deadline">Late</span>' : ''}</div></header>
       ${facts.length ? `<div class="chips sr-facts">${facts.map(([i, t]) => `<span class="pill"><i class="ti ti-${i}"></i>${esc(t)}</span>`).join('')}</div>` : ''}
       ${noteHtml(d)}${pendingHtml(d)}<div class="sr-ho">${handoverHtml(d, r.handover_photos)}</div>
       ${r.attachments.length ? `<div class="sr-sec"><div class="sr-label">Photos and files (${r.attachments.length})</div><div class="sr-gal">${App.gallery(r.attachments)}</div></div>` : ''}
@@ -885,7 +922,7 @@
           <div class="s sr-clamp">${text}</div>
           ${imgs.length || nLinks ? `<div class="sr-mini">${imgs.slice(0, 4).map((f) => `<img src="file.php?id=${f.id}${f.thumb ? '&thumb=1' : ''}" alt="" loading="lazy">`).join('')}
             ${imgs.length > 4 ? `<span class="faint small">+${imgs.length - 4}</span>` : ''}${nLinks ? `<span class="faint small"><i class="ti ti-link"></i>${nLinks}</span>` : ''}</div>` : ''}</div>
-        ${stockPill(d)}${App.finishedPill(x.finished)}</li>`;
+        ${stockPill(d.stock_check?.short)}${App.finishedPill(x.finished)}</li>`;
     }).join('')}</ul>`;
     $$('[data-report]', box).forEach((li) => li.addEventListener('click', () => openReport(+li.dataset.report)));
   };

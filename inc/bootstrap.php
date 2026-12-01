@@ -332,6 +332,22 @@ function ensure_schema(): void
         // Overtime reports start the day this version goes live; earlier days keep the flat per-day approval.
         save_setting('_overtime_reports_from', today());
     }
+    if ($from < 32) {
+        // School stock pages read every count at a school.
+        $has = q("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'reports' AND INDEX_NAME = 'idx_location'")->fetchColumn();
+        if (!(int)$has) {
+            q('ALTER TABLE reports ADD KEY idx_location (location, report_date)');
+        }
+    }
+    if ($from < 33) {
+        // Fill the new stock_short column from the stock checks already saved with reports.
+        foreach (q("SELECT id, data FROM reports WHERE data LIKE '%\"stock_check\":{%'")->fetchAll() as $r) {
+            $short = (int)((json_decode($r['data'], true) ?: [])['stock_check']['short'] ?? 0);
+            if ($short) {
+                q('UPDATE reports SET stock_short = ? WHERE id = ?', [$short, $r['id']]);
+            }
+        }
+    }
     save_setting('_schema_version', SCHEMA_VERSION);
 }
 

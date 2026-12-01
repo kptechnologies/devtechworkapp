@@ -636,3 +636,46 @@ a.link-chip:hover { border-color: var(--brand); color: var(--brand-text); }
   .ho-photos figure { width: calc(33.3% - 7px); }
   .ho-photos .thumb { width: 100%; height: auto; aspect-ratio: 1; }
 }
+
+/* School stock: the count-by-count table and the history list */
+.sk-pills { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.sk-matrix .tbl th:first-child, .sk-matrix .tbl td:first-child { position: sticky; left: 0; background: var(--surface); z-index: 1; min-width: 150px; }
+.sk-matrix .tbl th:first-child { background: var(--surface-2); z-index: 2; }
+.sk-matrix .tbl td.bad { background: var(--bad-soft); color: var(--bad); font-weight: 600; }
+.sk-matrix .tbl td.up { background: var(--info-soft); color: var(--info); font-weight: 600; }
+.sk-key { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin: 0 4px 0 10px; vertical-align: -1px; }
+.sk-key:first-child { margin-left: 0; }
+.sk-key.bad { background: var(--bad-soft); border: 1px solid var(--bad); }
+.sk-key.up { background: var(--info-soft); border: 1px solid var(--info); }
+.sk-hist > li > .li { border-bottom: 1px solid var(--border); }
+.sk-hist .sk-chev { transition: transform .15s; }
+.sk-hist > li.open .sk-chev { transform: rotate(180deg); }
+.sk-hist .sk-detail:not(:empty) { padding: 12px 18px 16px; border-bottom: 1px solid var(--border); background: var(--surface-2); }
+.sk-hist .sk-detail .ho-check { margin-top: 0; }
+/* Record stock (admin) */
+.sk-note { display: flex; gap: 8px; font-size: 13.5px; padding: 8px 12px; border-radius: 8px; background: var(--surface-2); margin-bottom: 8px; white-space: pre-wrap; }
+.rs-laptops { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.rs-laptops label { display: grid; gap: 4px; font-size: 12.5px; color: var(--text-2); }
+.rs-items { border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px; }
+.rs-row { display: grid; grid-template-columns: minmax(0, 1fr) 84px 48px; gap: 10px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.rs-row:last-child { border-bottom: 0; }
+.rs-row .rs-count { text-align: right; height: 36px; }
+.rs-diff { font-size: 13px; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.rs-diff.up { color: var(--info); }
+.rs-diff.bad { color: var(--bad); }
+/* Take over a school's stock */
+.ho-check.out { background: var(--out-soft); color: var(--out); }
+.ho-tk { align-items: center; }
+.ho-tk > div { flex: 1; }
+.ho-tk .btn { flex-shrink: 0; }
+.sk-takeover { display: flex; gap: 12px; align-items: center; padding: 14px 18px; margin-bottom: 14px; border-left: 4px solid var(--border-2); }
+.sk-takeover .main-col { flex: 1; min-width: 0; }
+.sk-takeover .main-col .small { color: var(--text-2); margin-top: 2px; }
+.sk-takeover .sk-tk-icon { font-size: 22px; flex-shrink: 0; }
+.sk-takeover.in { border-left-color: var(--in); } .sk-takeover.in .sk-tk-icon { color: var(--in); }
+.sk-takeover.bad { border-left-color: var(--bad); } .sk-takeover.bad .sk-tk-icon { color: var(--bad); }
+.sk-takeover.out { border-left-color: var(--out); } .sk-takeover.out .sk-tk-icon { color: var(--out); }
+.sk-tk { margin-top: 12px; }
+.sk-tk .ho-photos { margin-bottom: 8px; }
+.sk-tk-note { margin-top: 4px; font-style: italic; white-space: pre-wrap; }
+@media (max-width: 640px) { .sk-takeover { flex-wrap: wrap; } .sk-takeover .btn { width: 100%; justify-content: center; } }

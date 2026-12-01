@@ -2,6 +2,7 @@
 /*
  * Follow-up reminders, run by cron.php (every 5 minutes) (or by the live pulse when no cron is set up):
  *  - daily digest after the reminder time: unfinished jobs and attendance problems for admins, own jobs for each staff member
+ *  - school stock notice on working days after the reminder time: the last count at each staff member's schools
  *  - clock-out reminder an hour after work ends, for anyone still clocked in
  *  - missed clock-out sweep: yesterday's open clock-ins are marked "No clock-out"
  * Each part runs once a day; markers in the settings table (_rem_*) stop repeats.
@@ -39,6 +40,7 @@ function reminders_due(): bool
     }
     return (setting('_rem_digest') !== $t && time() >= strtotime("$t {$rs['time']}"))
         || (function_exists('ai_enabled') && setting('_rem_ai_brief') !== $t && time() >= strtotime("$t {$rs['time']}") && ai_enabled())
+        || (function_exists('stock_morning_notices') && setting('_rem_stock') !== $t && time() >= strtotime("$t {$rs['time']}"))
         || (setting('_rem_clockout') !== $t && time() >= strtotime($t . ' ' . work_end()) + 3600);
 }
 
@@ -110,6 +112,12 @@ function run_reminders(bool $force = false): array
     if ($rs['enabled'] && setting('_rem_timetable') !== $t && time() >= strtotime("$t {$rs['time']}")) {
         save_setting('_rem_timetable', $t);
         $log[] = 'Lesson plan reminders: ' . timetable_plan_reminders() . '.';
+    }
+
+    // School stock: what was last counted at the schools each staff member is posted to or going to today (inc/api_inventory.php).
+    if (function_exists('stock_morning_notices') && $rs['enabled'] && setting('_rem_stock') !== $t && time() >= strtotime("$t {$rs['time']}")) {
+        save_setting('_rem_stock', $t);
+        $log[] = 'Stock notices: ' . stock_morning_notices() . '.';
     }
 
     if ($rs['enabled'] && setting('_rem_clockout') !== $t && time() >= strtotime($t . ' ' . work_end()) + 3600) {
