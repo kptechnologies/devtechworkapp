@@ -32,6 +32,7 @@ return [
 
     'upload_max_mb'   => 8,
     'upload_max_files'=> 6,
+    'upload_max_video_mb' => 50, // overtime evidence videos; also capped by PHP's upload_max_filesize and post_max_size
     'poll_seconds'    => 10,
 
     'locations' => [

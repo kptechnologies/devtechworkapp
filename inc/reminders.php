@@ -326,7 +326,16 @@ function build_admin_digest(array $rs): array
         $count += count($unprepared);
     }
 
-    // Overtime claims waiting for the admin's decision before they reach payroll.
+    // Overtime reports waiting for a decision: recorded hours are only paid once verified.
+    if ($claims = overtime_claims_pending()) {
+        $html .= digest_section('Overtime reports awaiting review', '<p style="font-size:13px;margin:4px 0">'
+            . implode(', ', array_map(fn($x) => htmlspecialchars($x['name']) . ' (' . date('j M', strtotime($x['date'])) . ', ' . overtime_hm($x['recorded_min']) . ' recorded'
+                . ($x['recommendation'] ? ', recommended to ' . $x['recommendation'] : '') . ')', $claims))
+            . '</p><p style="font-size:13px;margin:4px 0">Check the work done and the evidence on the Overtime page, then approve the productive hours or reject.</p>', count($claims));
+        $count += count($claims);
+        $summary[] = count($claims) . ' overtime report' . (count($claims) === 1 ? '' : 's') . ' to review';
+    }
+    // Overtime days from before reports started, still waiting for the flat per-day approval.
     if ($ot = payroll_overtime_pending()) {
         $html .= digest_section('Overtime awaiting approval', '<p style="font-size:13px;margin:4px 0">'
             . implode(', ', array_map(fn($x) => htmlspecialchars($x['name']) . ' (' . date('j M', strtotime($x['date'])) . ', out ' . date('g:ia', strtotime($x['out_at'])) . ')', $ot))

@@ -20,6 +20,44 @@ const DOC_TYPES = UPLOAD_TYPES + [
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' => 'xlsx',
 ];
 
+/** Overtime evidence also takes short videos (up to video_max_mb()). */
+const OVERTIME_TYPES = DOC_TYPES + [
+    'video/mp4'       => 'mp4',
+    'video/quicktime' => 'mov',
+    'video/webm'      => 'webm',
+    'video/3gpp'      => '3gp',
+    'video/x-m4v'     => 'm4v',
+];
+
+/** A php.ini size ("64M", "1G", "512K") in bytes; 0 means no limit. */
+function ini_bytes(string $v): int
+{
+    $v = trim($v);
+    if ($v === '' || $v === '-1') {
+        return 0;
+    }
+    $n = (float)$v;
+    return (int)match (strtolower(substr($v, -1))) {
+        'g' => $n * 1073741824,
+        'm' => $n * 1048576,
+        'k' => $n * 1024,
+        default => $n,
+    };
+}
+
+/** Largest video upload in MB: the portal's setting, capped by what this PHP server accepts. */
+function video_max_mb(): int
+{
+    $mb = max(1, (int)cfg('upload_max_video_mb', 50));
+    foreach (['upload_max_filesize', 'post_max_size'] as $k) {
+        $b = ini_bytes((string)ini_get($k));
+        if ($b > 0) {
+            $mb = min($mb, max(1, (int)floor($b / 1048576)));
+        }
+    }
+    return $mb;
+}
+
 /** The file's real type. Office files are often detected only as a zip or OLE container, so those go by their extension. */
 function upload_mime(array $f, array $types): string
 {
@@ -63,15 +101,23 @@ function check_uploads(string $field = 'files', int $existing = 0, array $types 
     }
     $maxBytes = (int)cfg('upload_max_mb', 8) * 1024 * 1024;
     foreach ($files as $f) {
+        if (in_array($f['error'], [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) {
+            return $f['name'] . ' is too large for the server to accept.';
+        }
         if ($f['error'] !== UPLOAD_ERR_OK) {
             return 'Upload failed for ' . $f['name'] . ' (error ' . $f['error'] . ').';
         }
-        if ($f['size'] > $maxBytes) {
-            return $f['name'] . ' is larger than ' . cfg('upload_max_mb', 8) . 'MB.';
-        }
         $mime = upload_mime($f, $types);
         if (!isset($types[$mime])) {
-            return $f['name'] . ' isn\'t a supported file. Use ' . ($types === UPLOAD_TYPES ? 'JPG, PNG, WEBP, GIF or PDF.' : 'PDF, Word, Excel or a photo.');
+            return $f['name'] . ' isn\'t a supported file. Use ' . match (true) {
+                $types === UPLOAD_TYPES => 'JPG, PNG, WEBP, GIF or PDF.',
+                $types === OVERTIME_TYPES => 'a photo, screenshot, video (MP4, MOV, WEBM), PDF, Word or Excel file.',
+                default => 'PDF, Word, Excel or a photo.',
+            };
+        }
+        $video = str_starts_with($mime, 'video/');
+        if ($f['size'] > ($video ? video_max_mb() * 1048576 : $maxBytes)) {
+            return $f['name'] . ' is larger than ' . ($video ? video_max_mb() : cfg('upload_max_mb', 8)) . 'MB.';
         }
         if (str_starts_with($mime, 'image/') && @getimagesize($f['tmp_name']) === false) {
             return $f['name'] . ' isn\'t a valid image.';

@@ -361,14 +361,14 @@ function act_settings_save(array $in, array $me): void
                 if (!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', (string)$v)) {
                     fail('Enter the report deadline as HH:MM.');
                 }
-            } elseif (in_array($k, ['effective_from', 'discipline_from'], true)) {
+            } elseif (in_array($k, ['effective_from', 'discipline_from', 'overtime_reports_from'], true)) {
                 if (!valid_date((string)$v)) {
                     fail('Enter the date the pay rules start from.');
                 }
             } elseif (!is_numeric($v) || $v < 0) {
                 fail('Pay rule amounts and minutes must be 0 or more.');
             } else {
-                $v = in_array($k, ['very_late_min', 'overtime_min'], true) ? min(600, (int)$v) : money_in($v);
+                $v = in_array($k, ['very_late_min', 'overtime_min'], true) ? min(600, (int)$v) : ($k === 'overtime_report_days' ? min(30, (int)$v) : money_in($v));
             }
             $rules[$k] = $v;
         }

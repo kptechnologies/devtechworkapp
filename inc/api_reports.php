@@ -111,6 +111,52 @@ function act_reports_list(array $in, array $me): void
     json_out(['ok' => true, 'items' => $rows]);
 }
 
+/**
+ * Reports to read day by day: each with its full answers and photos, plus (for management)
+ * the staff who clocked in on a day but sent no report for it.
+ */
+function act_reports_feed(array $in, array $me): void
+{
+    $to = valid_date($in['to'] ?? null) ? $in['to'] : today();
+    $from = valid_date($in['from'] ?? null) ? $in['from'] : date('Y-m-d', strtotime($to . ' -6 days'));
+    if ($from > $to) {
+        [$from, $to] = [$to, $from];
+    }
+    $limit = 400;
+    $params = [];
+    $filters = ['from' => $from, 'to' => $to] + array_intersect_key($in, array_flip(['user_id', 'location', 'q']));
+    $where = report_where($filters, $me, $params);
+    $rows = q('SELECT ' . REPORT_LIST_COLS . ", r.data FROM reports r JOIN users u ON u.id = r.user_id WHERE $where
+               ORDER BY r.report_date DESC, r.created_at DESC, r.id DESC LIMIT $limit", $params)->fetchAll();
+    $files = attachments_for('report', array_column($rows, 'id'));
+    $deadline = (string)(pay_rules()['report_deadline'] ?? '');
+    foreach ($rows as &$r) {
+        $r['data'] = report_normalize(json_decode($r['data'], true) ?: []);
+        $r['attachments'] = $files[(int)$r['id']] ?? [];
+        $r['late'] = $deadline !== '' && $r['source'] === 'app' && strtotime($r['created_at']) > strtotime($r['report_date'] . ' ' . $deadline);
+    }
+    unset($r);
+
+    $missing = [];
+    if (is_management($me) && empty($in['q']) && empty($in['location'])) {
+        $p = [$from, $to];
+        $who = '';
+        if (!empty($in['user_id'])) {
+            $who = ' AND a.user_id = ?';
+            $p[] = (int)$in['user_id'];
+        }
+        $gone = q("SELECT DISTINCT a.work_date, u.id, u.name FROM attendance a JOIN users u ON u.id = a.user_id
+                   WHERE a.work_date BETWEEN ? AND ?$who AND u.role IN ('staff','supervisor','subadmin','manager')
+                     AND NOT EXISTS (SELECT 1 FROM reports r WHERE r.user_id = a.user_id AND r.report_date = a.work_date)
+                   ORDER BY u.name", $p)->fetchAll();
+        foreach ($gone as $m) {
+            $missing[$m['work_date']][] = ['id' => (int)$m['id'], 'name' => $m['name']];
+        }
+    }
+    json_out(['ok' => true, 'from' => $from, 'to' => $to, 'deadline' => $deadline, 'items' => $rows, 'missing' => $missing,
+        'truncated' => count($rows) >= $limit]);
+}
+
 function load_report(int $id, array $me): array
 {
     $r = q('SELECT r.*, u.name AS user_name, u.email AS user_email FROM reports r JOIN users u ON u.id = r.user_id WHERE r.id = ?', [$id])->fetch();
@@ -136,7 +182,8 @@ function act_report_save(array $in, array $me): void
 {
     $id = (int)($in['id'] ?? 0);
     $existing = $id ? load_report($id, $me) : null;
-    [$data, $errors] = clean_report((array)($in['data'] ?? []));
+    $legacy = $existing && trim((string)($existing['data']['work_done'] ?? '')) === '';
+    [$data, $errors] = clean_report((array)($in['data'] ?? []), $legacy);
     if ($errors) {
         json_out(['ok' => false, 'error' => 'Some answers need attention.', 'fields' => $errors], 422);
     }
@@ -190,8 +237,13 @@ function act_report_save(array $in, array $me): void
             $flags[] = $pending . ' device(s) not fixed';
         }
         $title = $me['name'] . ' submitted a report' . ($flags ? ' · ' . implode(', ', $flags) : '');
+        $body = $sum['location'] . ' · ' . $data['report_date'];
+        if (($data['achieved'] ?? '') !== '') {
+            $short = mb_substr($data['achieved'], 0, 160);
+            $body .= "\nAchieved: " . $short . ($short !== $data['achieved'] ? '…' : '');
+        }
         // Email admins only when something needs attention.
-        notify_managers('report', $title, $sum['location'] . ' · ' . $data['report_date'], 'reports/' . $id, (bool)$flags);
+        notify_managers('report', $title, $body, 'reports/' . $id, (bool)$flags);
     }
     json_out(['ok' => true, 'id' => $id, 'user_id' => $ownerId]);
 }

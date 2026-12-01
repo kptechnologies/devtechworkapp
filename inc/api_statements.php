@@ -61,6 +61,7 @@ function statement_month(array $c): array
         'salary' => (float)$c['salary'],
         'overtime' => (float)$c['overtime'],
         'overtime_days' => (int)$counts['overtime'],
+        'overtime_hours' => round((int)($counts['overtime_verified_min'] ?? 0) / 60, 2),
         'bonuses' => $bonuses,
         'bonus_total' => $bonusTotal,
         'groups' => [

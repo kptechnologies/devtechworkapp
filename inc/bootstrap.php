@@ -328,6 +328,10 @@ function ensure_schema(): void
         // Automatic deductions start the day this version goes live; earlier days are never charged.
         save_setting('_discipline_from', today());
     }
+    if ($from < 31) {
+        // Overtime reports start the day this version goes live; earlier days keep the flat per-day approval.
+        save_setting('_overtime_reports_from', today());
+    }
     save_setting('_schema_version', SCHEMA_VERSION);
 }
 

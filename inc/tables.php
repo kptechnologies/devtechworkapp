@@ -2,7 +2,7 @@
 /** Database tables (MySQL 5.7+ / MariaDB 10.3+). Safe to run repeatedly. */
 
 /** Bump when table_sql() or column_sql() changes; ensure_schema() then upgrades existing installs. */
-const SCHEMA_VERSION = 30;
+const SCHEMA_VERSION = 31;
 function table_sql(): array
 {
     $t = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
@@ -849,6 +849,38 @@ function table_sql(): array
             UNIQUE KEY uq_user_period (user_id, period),
             KEY idx_period (period),
             KEY idx_pending (user_id, signed_at)
+        ) $t",
+        // v31: overtime reports. One row per staff member per day they clocked out after hours. Recorded minutes come from the
+        // clock; only verified minutes (set by an admin or manager after reading the report and evidence) are paid.
+        // status: open (form shown, not answered) | skipped | submitted | approved | rejected. Evidence files are attachments of type 'overtime'.
+        "CREATE TABLE IF NOT EXISTS overtime_claims (
+            id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            user_id INT UNSIGNED NOT NULL,
+            work_date DATE NOT NULL,
+            out_at DATETIME NULL,
+            recorded_min INT UNSIGNED NOT NULL DEFAULT 0,
+            status VARCHAR(10) NOT NULL DEFAULT 'open',
+            tasks TEXT NULL,
+            achievements TEXT NULL,
+            links TEXT NULL,
+            submitted_at DATETIME NULL,
+            skipped_at DATETIME NULL,
+            recommendation VARCHAR(10) NOT NULL DEFAULT '',
+            recommended_by INT UNSIGNED NULL,
+            recommend_note VARCHAR(500) NOT NULL DEFAULT '',
+            recommended_at DATETIME NULL,
+            verified_min INT UNSIGNED NULL,
+            rate DECIMAL(12,2) NULL,
+            bonus DECIMAL(12,2) NOT NULL DEFAULT 0,
+            amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+            decided_by INT UNSIGNED NULL,
+            decided_at DATETIME NULL,
+            decision_note VARCHAR(500) NOT NULL DEFAULT '',
+            created_at DATETIME NOT NULL,
+            updated_at DATETIME NOT NULL,
+            UNIQUE KEY uq_user_day (user_id, work_date),
+            KEY idx_status (status, work_date),
+            KEY idx_date (work_date)
         ) $t",
     ];
 }

@@ -69,6 +69,9 @@
     list.addEventListener('click', (e) => { const b = e.target.closest('[data-rm]'); if (b) { links.splice(+b.dataset.rm, 1); draw(); } });
     return { links: () => (add() ? links.slice() : null) };
   }
+  // Shared with overtime reports (overtime.js).
+  App.linkField = linkField;
+  App.linkChip = linkChip;
 
   /** Finger/mouse signature pad. Returns { file: () => Promise<File|null>, clear, isEmpty }. */
   function signaturePad(canvas) {

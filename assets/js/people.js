@@ -286,6 +286,8 @@
         onDone && onDone();
         if (isIn) App.pendingJobsPopup();
         if (isIn) App.maybeShowWeekly?.();
+        // Clocked out after hours: offer the optional overtime report.
+        if (!isIn && r.overtime) App.overtimeForm(r.overtime, onDone);
       } catch (err) {
         if (err.code === 'jobs_due' || err.code === 'jobs_due_here') { if (err.code === 'jobs_due') dueItems = err.data?.items || dueItems; else refreshDue(); doneKeys.clear(); drawDue(); App.showErrors(form, { checklist: err.message }); return; }
         if (err.code === 'stale_gps' && attempt < 2) return send(btn, attempt + 1); // cached fix: try once more

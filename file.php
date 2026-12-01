@@ -11,6 +11,8 @@ if (!$me) {
     http_response_code(401);
     exit('Sign in first.');
 }
+// Release the session lock: a long video download mustn't hold up the user's other requests.
+session_write_close();
 $a = q('SELECT * FROM attachments WHERE id = ?', [(int)($_GET['id'] ?? 0)])->fetch();
 if (!$a) {
     http_response_code(404);
@@ -22,6 +24,8 @@ $managerFile = (is_management($me) && in_array($a['owner_type'], ['report', 'att
     || (can_review_money($me) && in_array($a['owner_type'], ['txn', 'request'], true));
 // The ideas board is open to everyone, so its photos are too.
 $managerFile = $managerFile || $a['owner_type'] === 'idea';
+// Overtime evidence: every management role reviews or recommends on claims.
+$managerFile = $managerFile || (is_management($me) && $a['owner_type'] === 'overtime');
 // School documents: management, and staff assigned to that school.
 if ($a['owner_type'] === 'schooldoc') {
     $school = q('SELECT c.name FROM school_docs d JOIN clients c ON c.id = d.client_id WHERE d.id = ?', [$a['owner_id']])->fetchColumn();
@@ -45,6 +49,7 @@ if (!is_admin($me) && !$managerFile) {
         'lbrief' => q('SELECT user_id FROM lesson_plans WHERE assignment_id = ? AND user_id = ?', [$a['owner_id'], $me['id']])->fetchColumn(),
         'trainref' => q('SELECT user_id FROM training_assignees WHERE training_id = ? AND user_id = ?', [$a['owner_id'], $me['id']])->fetchColumn(),
         'trainproof' => q('SELECT user_id FROM training_assignees WHERE id = ?', [$a['owner_id']])->fetchColumn(),
+        'overtime' => q('SELECT user_id FROM overtime_claims WHERE id = ?', [$a['owner_id']])->fetchColumn(),
         // Job photos: whoever logged the job and the staff currently on it.
         'jobnote' => q('SELECT ? FROM job_updates ju JOIN jobs j ON j.id = ju.job_id WHERE ju.id = ? AND (j.created_by = ?
                         OR EXISTS (SELECT 1 FROM job_assignees a WHERE a.job_id = j.id AND a.user_id = ? AND a.removed_at IS NULL))',
@@ -66,16 +71,52 @@ if (!$path || !$base || !str_starts_with($path, $base) || !is_file($path)) {
     exit('File missing.');
 }
 $mime = $thumb ? 'image/jpeg' : $a['mime'];
-if (!isset(DOC_TYPES[$mime])) {
+if (!isset(OVERTIME_TYPES[$mime])) {
     $mime = 'application/octet-stream';
 }
 $name = preg_replace('/[^\w.\- ]+/u', '_', $a['original_name']);
+$size = filesize($path);
 header('Content-Type: ' . $mime);
-header('Content-Length: ' . filesize($path));
 header('X-Content-Type-Options: nosniff');
-header("Content-Security-Policy: default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox");
+header("Content-Security-Policy: default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox");
 header('Cache-Control: private, max-age=86400');
+header('Accept-Ranges: bytes');
 // Word and Excel files can't be shown in the browser, so they always download.
-$inline = empty($_GET['download']) && (str_starts_with($mime, 'image/') || $mime === 'application/pdf');
+$inline = empty($_GET['download']) && (str_starts_with($mime, 'image/') || str_starts_with($mime, 'video/') || $mime === 'application/pdf');
 header('Content-Disposition: ' . ($inline ? 'inline' : 'attachment') . '; filename="' . $name . '"');
-readfile($path);
+
+// Videos are played in pieces: phones (iPhone especially) ask for byte ranges and won't play without them.
+$start = 0;
+$end = $size - 1;
+if ($size > 0 && preg_match('/^bytes=(\d*)-(\d*)$/', (string)($_SERVER['HTTP_RANGE'] ?? ''), $m) && ($m[1] !== '' || $m[2] !== '')) {
+    if ($m[1] === '') {
+        $start = max(0, $size - (int)$m[2]); // the last N bytes
+    } else {
+        $start = (int)$m[1];
+        $end = $m[2] === '' ? $end : min($end, (int)$m[2]);
+    }
+    if ($start > $end || $start >= $size) {
+        http_response_code(416);
+        header('Content-Range: bytes */' . $size);
+        exit;
+    }
+    http_response_code(206);
+    header("Content-Range: bytes $start-$end/$size");
+}
+header('Content-Length: ' . ($end - $start + 1));
+if ($start === 0 && $end === $size - 1) {
+    readfile($path);
+    exit;
+}
+$fp = fopen($path, 'rb');
+fseek($fp, $start);
+$left = $end - $start + 1;
+while ($left > 0 && !feof($fp)) {
+    $chunk = fread($fp, min(65536, $left));
+    if ($chunk === false) {
+        break;
+    }
+    echo $chunk;
+    $left -= strlen($chunk);
+}
+fclose($fp);

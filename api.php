@@ -26,6 +26,7 @@ require __DIR__ . '/inc/api_ai.php';
 require __DIR__ . '/inc/api_docs.php';
 require __DIR__ . '/inc/discipline.php';
 require __DIR__ . '/inc/api_statements.php';
+require __DIR__ . '/inc/api_overtime.php';
 
 start_session();
 ensure_schema();
@@ -55,7 +56,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $public = ['session', 'login', 'reminder_act'];
-$getAllowed = ['session', 'pulse', 'statement_ack_pending', 'statement_acks', 'home', 'notifications', 'reports_list', 'report_get', 'issues', 'wallet', 'txn_get',
+$getAllowed = ['session', 'pulse', 'statement_ack_pending', 'statement_acks', 'home', 'notifications', 'reports_list', 'reports_feed', 'report_get', 'issues', 'wallet', 'txn_get',
     'ledger', 'balances', 'requests_list', 'dashboard', 'users_list', 'settings_get', 'reports_export', 'ledger_export',
     'jobs_list', 'job_get', 'jobs_export', 'jobs_due', 'staff_profile', 'tools_list', 'tools_export', 'tool_get', 'attendance_today', 'attendance_list', 'attendance_export',
     'attendance_report', 'attendance_report_export', 'clients_list', 'client_get', 'payroll_list', 'payroll_detail', 'payroll_export',
@@ -64,7 +65,8 @@ $getAllowed = ['session', 'pulse', 'statement_ack_pending', 'statement_acks', 'h
     'trainings_list', 'training_get', 'timetable_get', 'timetable_class', 'school_docs_list', 'memos_list', 'memo_get', 'memo_people',
     'notices_active', 'notices_list', 'notice_get', 'push_key', 'alerts_status', 'ideas_list', 'idea_get', 'reminders_mine',
     'clock_problems', 'ai_status', 'ai_runs', 'ai_suggestions', 'ai_chats', 'docs_list', 'doc_get', 'doc_access_get', 'gdrive_status',
-    'my_statement', 'staff_visibility', 'weekly_report_mine', 'weekly_reports', 'staff_statement', 'statements_mine'];
+    'my_statement', 'staff_visibility', 'weekly_report_mine', 'weekly_reports', 'staff_statement', 'statements_mine',
+    'overtime_mine', 'overtime_list', 'overtime_get', 'overtime_export'];
 
 $fn = 'act_' . $action;
 if ($action === '' || !function_exists($fn)) {
@@ -107,6 +109,7 @@ function public_config(array $me): array
         'allowance'     => (float)(setting('daily_allowance_default') ?: 0),
         'max_files'     => (int)cfg('upload_max_files', 6),
         'max_mb'        => (int)cfg('upload_max_mb', 8),
+        'max_video_mb'  => video_max_mb(),
         'schema'        => report_schema_resolved(),
         'duties'        => DUTIES,
         'fault_types'   => fault_types(),
@@ -219,7 +222,11 @@ function act_pulse(array $in, array $me): void
         'ideas'   => idea_badge($me),
         'due_reminders' => due_reminders_for($me['id']),
         'statement_ack_pending' => (bool)statement_ack_pending_row($me['id']),
+        'my_overtime' => overtime_unanswered($me['id']),
     ] + job_badges($me);
+    if (is_management($me)) {
+        $out['overtime'] = count(overtime_claims_pending($me['id']));
+    }
     if (can_review_money($me)) {
         $out['pending_reviews'] = (int)q("SELECT COUNT(*) FROM wallet_txns WHERE kind='debit' AND status='posted'")->fetchColumn();
         $out['pending_requests'] = (int)q("SELECT COUNT(*) FROM fund_requests WHERE status='pending'")->fetchColumn();
@@ -275,6 +282,10 @@ function act_attachment_delete(array $in, array $me): void
         }
         if (in_array($a['owner_type'], ['attend', 'attendout'], true)) {
             fail('Clock-in photos can\'t be removed.', 403);
+        }
+        if ($a['owner_type'] === 'overtime'
+            && !in_array(q('SELECT status FROM overtime_claims WHERE id = ?', [$a['owner_id']])->fetchColumn(), ['open', 'skipped', 'submitted'], true)) {
+            fail('This overtime has been decided, so its evidence is locked.', 403);
         }
         // Lesson evidence is locked once submitted, except while it is returned for fixing.
         if (in_array($a['owner_type'], ['lprep', 'lplan'], true)
