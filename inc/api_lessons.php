@@ -242,6 +242,7 @@ function act_lesson_plan_get(array $in, array $me): void
     }
     $p['sessions'] = lesson_sessions_with_photos(array_map('lesson_session_row',
         q(LESSON_SESSION_SQL . ' WHERE s.plan_id = ? ORDER BY s.session_date, s.id', [$p['id']])->fetchAll()));
+    $p['lock'] = edit_lock_for('lesson_plan', (int)$p['id'], $me);
     json_out(['ok' => true, 'plan' => $p, 'outcomes' => LESSON_OUTCOMES]);
 }
 
@@ -257,6 +258,9 @@ function act_lesson_plan_save(array $in, array $me): void
     }
     if ($old && $old['status'] === 'approved') {
         fail('This plan has been approved, so it can\'t be changed.');
+    }
+    if ($old) {
+        require_unlocked('lesson_plan', $id, $me); // returned plans stay open: the reviewer asked for the fix (inc/edit_lock.php)
     }
     // A lesson posted by admin keeps the admin's content; the staff member sets when (and, unless it was posted to a school, where) and adds their proof.
     $brief = $old && $old['assignment_id'] ? q('SELECT target, school FROM lesson_assignments WHERE id = ?', [$old['assignment_id']])->fetch() : null;
@@ -385,6 +389,9 @@ function act_lesson_sessions_save(array $in, array $me): void
         }
         if ($old && $old['status'] === 'approved') {
             fail('An approved class can\'t be changed.');
+        }
+        if ($old) {
+            require_unlocked('lesson_class', (int)$old['id'], $me);
         }
         $cancelled = !empty($r['cancelled']);
         $x = [

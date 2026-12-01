@@ -317,6 +317,10 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .note-box { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; font-size: 13px; white-space: pre-wrap; }
 .note-box.warn { background: var(--out-soft); border-color: transparent; color: var(--out); }
 .note-box.bad { background: var(--bad-soft); border-color: transparent; color: var(--bad); }
+.note-box.in { background: var(--in-soft); border-color: transparent; color: var(--in); }
+/* The two-hour edit lock line on a record (assets/js/editlock.js) */
+.lock-note { margin: 0 0 12px; white-space: normal; }
+.lock-note .ti { vertical-align: -2px; }
 .banner { display: flex; gap: 10px; align-items: center; padding: 12px 14px; border-radius: 12px; background: var(--out-soft); color: var(--out); font-weight: 500; }
 .banner.ok { background: var(--in-soft); color: var(--in); }
 .banner .btn { margin-left: auto; }

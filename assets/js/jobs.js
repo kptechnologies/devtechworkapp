@@ -433,6 +433,7 @@
               : `Waiting for an admin to check. If nobody checks it by ${esc(clock(j.self_close_at))}, you can close it yourself.`}</div>` : ''}
         ${j.status === 'returned' && j.review_note ? `<div class="note-box bad" style="margin-bottom:12px"><b>Sent back:</b> ${esc(j.review_note)}</div>` : ''}
         ${j.status === 'requested' ? `<div class="note-box warn" style="margin-bottom:12px">Logged by ${esc(j.created_by_name || 'staff')}. ${admin ? 'Assign someone to accept it.' : 'Waiting for an admin to accept and assign it.'}</div>` : ''}
+        ${App.lockNote(j.lock)}
         ${j.pending_extension ? extBox(j.pending_extension) : ''}
         <dl class="kv"><dt>${j.client_type === 'company' ? 'Company' : j.client_type === 'school' ? 'School' : 'Client'}</dt><dd>${esc(j.client_name)}</dd>
           ${j.location ? `<dt>Location</dt><dd>${esc(j.location)}</dd>` : ''}
@@ -519,10 +520,11 @@
       if (mine && j.status === 'awaiting_check' && j.self_close_at && new Date() >= App.parseDate(j.self_close_at)) {
         btns.push('<button class="btn primary" data-a="self_close"><i class="ti ti-lock-check"></i>Close job myself</button>');
       }
-      if (!admin && !mine && j.status === 'requested') btns.push('<button class="btn ghost" data-a="edit"><i class="ti ti-edit"></i>Edit</button>');
+      if (!admin && !mine && j.status === 'requested') btns.push(j.lock?.locked ? App.lockButton(j.lock, 'edit', 'btn ghost') : '<button class="btn ghost" data-a="edit"><i class="ti ti-edit"></i>Edit</button>');
       foot.innerHTML = btns.join('');
-      foot.classList.toggle('hide', !btns.length);
+      foot.classList.toggle('hide', !btns.some(Boolean));
       $$('[data-a]', foot).forEach((b) => b.addEventListener('click', () => act(b, b.dataset.a, j)));
+      App.bindLock(foot, j.lock || {}, render);
     };
     const act = async (btn, a, j) => {
       if (a === 'edit') { editJob(j, null, render); return; }

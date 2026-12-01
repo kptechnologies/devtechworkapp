@@ -396,6 +396,13 @@
     let owner = App.user;
     if (id) {
       const r = (await api('report_get', { query: { id } })).report;
+      if (r.lock?.locked) {
+        // Sent more than 2 hours ago: only an admin changes it now, or reopens it on request (editlock.js).
+        ctx.el.innerHTML = `<div class="card card-pad" style="max-width:640px">${App.lockNote(r.lock)}
+          <div class="actions" style="justify-content:flex-start">${App.lockButton(r.lock, 'edit', 'btn primary')}<a class="btn" href="#/reports/${id}">Back to the report</a></div></div>`;
+        App.bindLock(ctx.el, r.lock, () => App.go(`reports/${id}`));
+        return;
+      }
       data = r.data;
       existingFiles = r.attachments;
       existingPhotos = Array.isArray(r.handover_photos) ? {} : (r.handover_photos || {});
@@ -774,9 +781,9 @@
     }).join('');
     const extra = d._extra ? `<div class="sec-title">Other imported answers</div>${Object.entries(d._extra).map(([k, v]) =>
       `<div class="qa"><div class="q">${esc(k)}</div><div class="a">${esc(v)}</div></div>`).join('')}` : '';
-    const canEdit = admin || r.user_id == App.user.id;
+    const canEdit = (admin || r.user_id == App.user.id) && !r.lock?.locked; // locked 2 hours after it was sent (editlock.js)
     $('.drawer-head h2', el).textContent = `${r.user_name} · ${fmtDate(r.report_date)}`;
-    $('.drawer-body', el).innerHTML = `
+    $('.drawer-body', el).innerHTML = `${r.user_id == App.user.id ? App.lockNote(r.lock) : ''}
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">${App.finishedPill(r.finished)}${flags(r)}${stockPill(d.stock_check?.short)}
         ${r.issues_closed == 1 ? '<span class="pill in"><i class="ti ti-check"></i>Handled</span>' : ''}</div>
       <dl class="kv" style="margin-bottom:6px"><dt>School</dt><dd>${esc(r.location)}</dd><dt>Did today</dt><dd>${esc(r.work_type)}</dd>
@@ -794,8 +801,9 @@
     foot.className = 'drawer-foot';
     foot.innerHTML = `${admin ? `${isAdmin() ? '<button class="btn danger" id="rd-del"><i class="ti ti-trash"></i>Delete</button>' : ''}
         <button class="btn" id="rd-handled"><i class="ti ti-${r.issues_closed == 1 ? 'arrow-back-up' : 'check'}"></i>${r.issues_closed == 1 ? 'Reopen issues' : 'Mark handled'}</button>` : ''}
-      ${canEdit ? `<a class="btn primary" href="#/report/${r.id}/edit"><i class="ti ti-edit"></i>Edit</a>` : ''}`;
-    el.appendChild(foot);
+      ${canEdit ? `<a class="btn primary" href="#/report/${r.id}/edit"><i class="ti ti-edit"></i>Edit</a>` : App.lockButton(r.lock)}`;
+    if (foot.querySelector('a, button')) el.appendChild(foot);
+    App.bindLock(foot, r.lock, () => { App.closeTop(); openReport(r.id); });
     $('#rd-del', el)?.addEventListener('click', async () => {
       if (!(await App.confirm('Delete this report?', 'The report and its photos will be permanently removed.', { ok: 'Delete report', danger: true }))) return;
       try { await api('report_delete', { data: { id: r.id } }); App.closeAll(); toast('Report deleted'); App.current?.refresh?.(); } catch (e) { App.fail(e); }

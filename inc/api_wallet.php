@@ -96,6 +96,7 @@ function act_txn_get(array $in, array $me): void
     }
     $t['history'] = q("SELECT a.action, a.details, a.created_at, u.name FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
                        WHERE a.entity = 'txn' AND a.entity_id = ? ORDER BY a.id", [$t['id']])->fetchAll();
+    $t['lock'] = $t['kind'] === 'debit' ? edit_lock_for('expense', (int)$t['id'], $me) : null;
     json_out(['ok' => true, 'txn' => $t]);
 }
 
@@ -112,6 +113,7 @@ function act_expense_save(array $in, array $me): void
         if (!is_admin($me) && !in_array($existing['status'], ['posted', 'queried'], true)) {
             fail('This expense was already reviewed, so it can\'t be changed.', 403);
         }
+        require_unlocked('expense', $id, $me); // a queried one stays open: the reviewer asked for the fix (inc/edit_lock.php)
     }
     $amount = money_in($in['amount'] ?? 0);
     $date = (string)($in['txn_date'] ?? today());
@@ -197,6 +199,7 @@ function act_expense_delete(array $in, array $me): void
     if (!is_admin($me) && ($t['kind'] !== 'debit' || !in_array($t['status'], ['posted', 'queried'], true))) {
         fail('Only unreviewed expenses can be deleted.', 403);
     }
+    require_unlocked('expense', (int)$t['id'], $me, 'delete');
     delete_txn($t);
     json_out(['ok' => true, 'wallet' => wallet_stats((int)$t['user_id'])]);
 }

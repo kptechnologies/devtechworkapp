@@ -432,16 +432,19 @@ function takeover_of(int $userId, array $count): ?array
 
 /**
  * Whether this person can check the latest count at a school, and their check of it so far. Anyone who may see the
- * school's stock can, except whoever made that count; they can change their check on the day they made it.
- * Returns ['can' => bool, 'mine' => takeover or null, 'count' => ['source', 'id'] or null].
+ * school's stock can, except whoever made that count; they can change their check on the day they made it, within two
+ * hours, or while an admin has reopened it to them (inc/edit_lock.php).
+ * Returns ['can' => bool, 'mine' => takeover or null, 'lock' => edit_lock_info() of it or null, 'count' => ['source', 'id'] or null].
  */
 function takeover_state(?array $latest, string $school, array $me): array
 {
     if (!$latest || (int)$latest['user_id'] === (int)$me['id'] || !can_view_handover($school, $me)) {
-        return ['can' => false, 'mine' => null, 'count' => null];
+        return ['can' => false, 'mine' => null, 'lock' => null, 'count' => null];
     }
     $mine = takeover_of((int)$me['id'], $latest);
-    return ['can' => !$mine || $mine['date'] === today(), 'mine' => $mine, 'count' => ['source' => $latest['source'], 'id' => $latest['id']]];
+    $lock = $mine ? edit_lock_for('takeover', (int)$mine['id'], $me) : null;
+    $can = !$mine || !empty($lock['open_until']) || ($mine['date'] === today() && !$lock['locked']);
+    return ['can' => $can, 'mine' => $mine, 'lock' => $lock, 'count' => ['source' => $latest['source'], 'id' => $latest['id']]];
 }
 
 /**
@@ -490,8 +493,12 @@ function act_stock_takeover_save(array $in, array $me): void
     }
     $old = q('SELECT id, takeover_date, status, data FROM stock_takeovers WHERE user_id = ? AND count_src = ? AND count_id = ?',
         [$me['id'], $src, $count['id']])->fetch();
-    if ($old && $old['takeover_date'] !== today()) {
-        fail('You checked this count on ' . date('D j M', strtotime($old['takeover_date'])) . '. A check can only be changed on the day.', 409);
+    // A check can be changed on the day, within two hours, unless an admin has reopened it (inc/edit_lock.php).
+    if ($old && !edit_reopened_until('takeover', (int)$old['id'], (int)$me['id'])) {
+        require_unlocked('takeover', (int)$old['id'], $me);
+        if ($old['takeover_date'] !== today()) {
+            fail('You checked this count on ' . date('D j M', strtotime($old['takeover_date'])) . '. A check can only be changed on the day.', 409);
+        }
     }
 
     $errors = [];

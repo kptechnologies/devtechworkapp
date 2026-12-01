@@ -116,6 +116,10 @@ function overtime_claim_out(array $c, array $me, ?array $locked = null): array
     $isLocked = $locked !== null ? isset($locked[$uid . '|' . substr($c['work_date'], 0, 7)]) : month_locked(substr($c['work_date'], 0, 7), $uid);
     $deadline = overtime_deadline($c['work_date']);
     $status = $c['status'];
+    // Two hours after it was sent, the report can only be changed if an admin reopens it (inc/edit_lock.php).
+    $editLock = $mine && $status === 'submitted' && !$isLocked && $c['submitted_at']
+        ? edit_lock_info(['type' => 'overtime', 'id' => (int)$c['id'], 'user_id' => $uid, 'entered' => $c['submitted_at'], 'status' => $status, 'work_date' => $c['work_date']], $me)
+        : null;
     $out = [
         'id' => (int)$c['id'], 'user_id' => $uid, 'user_name' => $c['user_name'] ?? '', 'work_date' => $c['work_date'], 'out_at' => $c['out_at'],
         'recorded_min' => (int)$c['recorded_min'], 'status' => $status, 'status_label' => OVERTIME_STATUS[$status] ?? $status,
@@ -127,7 +131,8 @@ function overtime_claim_out(array $c, array $me, ?array $locked = null): array
         'decided_at' => $c['decided_at'], 'decided_by_name' => $c['decided_by_name'] ?? null, 'decision_note' => $c['decision_note'],
         'deadline' => $deadline, 'locked' => $isLocked,
         // Filing: an unanswered or skipped day within the window, or editing a report not yet decided.
-        'can_file' => $mine && !$isLocked && ($status === 'submitted' || (in_array($status, ['open', 'skipped'], true) && today() <= $deadline)),
+        'can_file' => $mine && !$isLocked && (($status === 'submitted' && !($editLock['locked'] ?? false)) || (in_array($status, ['open', 'skipped'], true) && today() <= $deadline)),
+        'edit_lock' => $editLock,
         'can_decide' => !$mine && can_approve_time($me) && !$isLocked && in_array($status, ['submitted', 'approved', 'rejected'], true),
         'can_recommend' => !$mine && has_role($me, ['subadmin', 'supervisor']) && $status === 'submitted',
     ];
@@ -321,6 +326,9 @@ function act_overtime_submit(array $in, array $me): void
     $c = overtime_claim_for_update((int)($in['id'] ?? 0));
     if ((int)$c['user_id'] !== $me['id']) {
         fail('You can only report your own overtime.', 403);
+    }
+    if ($c['status'] === 'submitted') {
+        require_unlocked('overtime', (int)$c['id'], $me); // an edit, two hours or more after it was sent
     }
     $out = overtime_claim_out($c, $me);
     if (!$out['can_file']) {

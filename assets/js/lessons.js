@@ -222,7 +222,7 @@
     const admin = isManagement();
     const own = p.user_id === App.user.id;
     $('.drawer-head h2', el).textContent = `${p.ref} · ${p.topic}`;
-    $('.drawer-body', el).innerHTML = `
+    $('.drawer-body', el).innerHTML = `${own && p.status !== 'approved' ? App.lockNote(p.lock) : ''}
       <div style="margin-bottom:12px">${pill(p.status)}${p.brief ? ` <span class="pill brand"><i class="ti ti-speakerphone"></i>Posted by ${esc(p.brief.created_by_name)}</span>` : ''}</div>
       ${p.status === 'assigned' && own ? '<div class="note-box warn" style="margin-bottom:12px">Build this project yourself, then tap <b>Prepare lesson</b> and upload screenshots of it before you teach.</div>' : ''}
       ${p.brief?.note ? `<div class="note-box" style="margin-bottom:12px"><b>Note from ${esc(p.brief.created_by_name)}:</b> ${esc(p.brief.note)}</div>` : ''}
@@ -243,13 +243,15 @@
     const foot = [];
     if (admin && p.status === 'submitted') foot.push('<button class="btn" data-ret="plan:' + p.id + '"><i class="ti ti-arrow-back-up"></i>Return plan</button><button class="btn primary" data-ok="plan:' + p.id + '"><i class="ti ti-check"></i>Approve plan</button>');
     if (own && p.status === 'assigned') foot.push('<button class="btn primary" id="lp-edit"><i class="ti ti-upload"></i>Prepare lesson</button>');
+    else if (own && p.status !== 'approved' && p.lock?.locked) foot.push(App.lockButton(p.lock)); // sent over 2 hours ago (editlock.js)
     else if (own && p.status !== 'approved') foot.push('<button class="btn" id="lp-edit"><i class="ti ti-edit"></i>' + (p.status === 'returned' ? 'Fix and resubmit' : 'Edit plan') + '</button>');
     if (own && ['submitted', 'approved'].includes(p.status)) foot.push('<button class="btn primary" id="lp-log"><i class="ti ti-plus"></i>Log classes</button>');
-    if (foot.length) {
+    if (foot.some(Boolean)) {
       const f = document.createElement('div');
       f.className = 'drawer-foot';
       f.innerHTML = foot.join('');
       el.appendChild(f);
+      App.bindLock(f, p.lock || {}, () => { App.closeTop(); openPlan(p.id); });
     }
     $('#lp-edit', el)?.addEventListener('click', () => { App.closeTop(); planForm(p); });
     $('#lp-log', el)?.addEventListener('click', () => { App.closeTop(); logClasses(p); });
