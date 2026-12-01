@@ -102,7 +102,7 @@
       const reco = c.recommendation
         ? `<div class="note-box" style="margin-bottom:12px"><i class="ti ti-thumb-${c.recommendation === 'approve' ? 'up' : 'down'}"></i> ${esc(c.recommended_by_name || '')} recommends ${c.recommendation === 'approve' ? 'approving' : 'rejecting'}${c.recommend_note ? `: ${esc(c.recommend_note)}` : '.'}</div>` : '';
       const body = $('.drawer-body', el);
-      body.innerHTML = `
+      body.innerHTML = `${App.lockNote(c.edit_lock)}
         <div class="card card-pad" style="margin-bottom:12px">
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${statusPill(c.status)}${recoPill(c)}${c.locked ? '<span class="pill"><i class="ti ti-lock"></i>Payroll locked</span>' : ''}</div>
           <div style="margin-top:8px">Recorded overtime <b>${hm(c.recorded_min)}</b> <span class="faint small">· last clock-out ${esc(timeOf(c.out_at))}${r.work_day ? `, work ends ${esc(r.work_end)}` : ', day off (all time counts)'}</span></div>
@@ -134,9 +134,11 @@
           <div class="field" data-field="note"><label>Note</label><textarea name="note" rows="2" placeholder="Required when recommending rejection">${esc(c.recommend_note || '')}</textarea></div>
           <div class="actions"><button type="button" class="btn" data-reco="reject"><i class="ti ti-thumb-down"></i>Recommend rejecting</button>
             <button type="button" class="btn primary" data-reco="approve"><i class="ti ti-thumb-up"></i>Recommend approving</button></div></form>` : ''}
-        ${c.can_file ? `<div class="actions" style="margin-top:14px"><button class="btn primary" id="ot-edit"><i class="ti ti-edit"></i>${reported ? 'Edit report' : 'File report'}</button></div>` : ''}`;
+        ${c.can_file ? `<div class="actions" style="margin-top:14px"><button class="btn primary" id="ot-edit"><i class="ti ti-edit"></i>${reported ? 'Edit report' : 'File report'}</button></div>`
+          : App.lockButton(c.edit_lock) ? `<div class="actions" style="margin-top:14px">${App.lockButton(c.edit_lock)}</div>` : ''}`;
       App.bindGallery(body);
       const changed = async () => { await load(); onChange && onChange(); };
+      App.bindLock(body, c.edit_lock || {}, changed);
       $('#ot-edit', body)?.addEventListener('click', async () => {
         const full = (await api('overtime_get', { query: { id } })).claim;
         App.overtimeForm(full, changed);
@@ -266,7 +268,9 @@
           ${c.status === 'rejected' || (c.status === 'approved' && c.decision_note) ? `<div class="s ${c.status === 'rejected' ? 'bad' : ''}" style="white-space:pre-wrap">${esc(c.decision_note)}</div>` : ''}
           ${['open', 'skipped'].includes(c.status) ? `<div class="s">${c.can_file ? `Not paid without a report. You can file it until ${esc(fmtDate(c.deadline))}.` : 'Not reported, so not paid.'}</div>` : ''}</div>
           <div class="actions" style="flex-shrink:0">${c.can_file ? `<button class="btn sm ${c.status === 'submitted' ? '' : 'primary'}" data-file-ot="${c.id}"><i class="ti ti-${c.status === 'submitted' ? 'edit' : 'file-plus'}"></i>${c.status === 'submitted' ? 'Edit' : 'File report'}</button>` : ''}
-            ${['submitted', 'approved', 'rejected'].includes(c.status) ? `<button class="btn sm ghost" data-view-ot="${c.id}">View</button>` : ''}</div></div></li>`;
+            ${!c.can_file ? App.lockButton(c.edit_lock, 'edit', 'btn sm') : ''}
+            ${['submitted', 'approved', 'rejected'].includes(c.status) ? `<button class="btn sm ghost" data-view-ot="${c.id}">View</button>` : ''}</div></div>
+          ${c.edit_lock?.locked || c.edit_lock?.open_until ? `<div style="margin-top:6px">${App.lockNote(c.edit_lock)}</div>` : ''}</li>`;
     const load = async () => {
       const r = await api('overtime_mine', { query: { month } });
       const all = [...r.to_file, ...r.items];
@@ -286,6 +290,7 @@
         App.overtimeForm(c, () => load().catch(() => {}));
       }));
       $$('[data-view-ot]', ctx.el).forEach((b) => b.addEventListener('click', () => App.openOvertime(+b.dataset.viewOt, () => load().catch(() => {}))));
+      $$('[data-ask-edit]', ctx.el).forEach((b) => b.addEventListener('click', () => App.askEdit('overtime', +b.closest('[data-c]').dataset.c, 'edit', () => load().catch(() => {}))));
     };
     $('#mo-filters', ctx.el).addEventListener('change', (e) => {
       if (e.target.name !== 'month' || !e.target.value) return;

@@ -28,6 +28,7 @@ require __DIR__ . '/inc/api_docs.php';
 require __DIR__ . '/inc/discipline.php';
 require __DIR__ . '/inc/api_statements.php';
 require __DIR__ . '/inc/api_overtime.php';
+require __DIR__ . '/inc/edit_lock.php';
 
 start_session();
 ensure_schema();
@@ -78,7 +79,7 @@ $getAllowed = ['session', 'pulse', 'statement_ack_pending', 'statement_acks', 'h
     'notices_active', 'notices_list', 'notice_get', 'push_key', 'alerts_status', 'ideas_list', 'idea_get', 'reminders_mine',
     'clock_problems', 'ai_status', 'ai_runs', 'ai_suggestions', 'ai_chats', 'docs_list', 'doc_get', 'doc_access_get', 'gdrive_status',
     'my_statement', 'staff_visibility', 'weekly_report_mine', 'weekly_reports', 'staff_statement', 'statements_mine',
-    'overtime_mine', 'overtime_list', 'overtime_get', 'overtime_export'];
+    'overtime_mine', 'overtime_list', 'overtime_get', 'overtime_export', 'edit_requests_list'];
 
 $fn = 'act_' . $action;
 if ($action === '' || !function_exists($fn)) {
@@ -245,6 +246,7 @@ function act_pulse(array $in, array $me): void
         if (is_admin($me)) {
             $out['pending_overtime'] = count(payroll_overtime_pending());
             $out['clock_problems'] = (int)q('SELECT COUNT(DISTINCT user_id) FROM location_events WHERE created_at >= ?', [today()])->fetchColumn();
+            $out['edit_requests'] = (int)q("SELECT COUNT(*) FROM edit_requests WHERE status = 'pending'")->fetchColumn();
         }
     }
     maybe_run_reminders(); // fallback for hosts without a cron job
@@ -285,6 +287,15 @@ function act_attachment_delete(array $in, array $me): void
             if (!in_array($st, ['posted', 'queried'], true)) {
                 fail('This expense has been reviewed, so its receipts are locked.', 403);
             }
+        }
+        // Files on a record are part of it: two hours after it was entered only an admin can remove them (inc/edit_lock.php).
+        $lockType = ['report' => 'report', 'txn' => 'expense', 'overtime' => 'overtime', 'lprep' => 'lesson_plan', 'lplan' => 'lesson_plan',
+            'lclass' => 'lesson_class', 'lwork' => 'lesson_class'][$a['owner_type']] ?? null;
+        if ($lockType) {
+            require_unlocked($lockType, (int)$a['owner_id'], $me);
+        }
+        if ($a['owner_type'] === 'jobnote' && strtotime($a['created_at']) < time() - EDIT_LOCK_MINUTES * 60) {
+            fail('Photos on a job update can’t be removed more than 2 hours after they were posted. Ask an admin to remove it.', 403);
         }
         if ($a['owner_type'] === 'query') {
             $st = q('SELECT status FROM staff_queries WHERE id = ?', [$a['owner_id']])->fetchColumn();

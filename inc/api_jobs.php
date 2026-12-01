@@ -249,6 +249,8 @@ function act_job_get(array $in, array $me): void
     $j['docs'] = function_exists('job_docs') ? job_docs($j['id'], $me) : [];
     $j['pending_extension'] = pending_extensions($j['id'])[0] ?? null;
     $j['self_closed'] = (int)$j['self_closed'];
+    // Staff can change a job they logged until it's accepted, and for two hours (inc/edit_lock.php).
+    $j['lock'] = !is_management($me) && (int)$j['created_by'] === $me['id'] && $j['status'] === 'requested' ? edit_lock_for('job', (int)$j['id'], $me) : null;
     // When the job's staff may close it themselves if no admin has checked it.
     $j['self_close_at'] = $j['status'] === 'awaiting_check' && $j['completed_at'] ? date('Y-m-d H:i:s', strtotime($j['completed_at']) + ADMIN_ANSWER_WAIT) : null;
     $j['extensions'] = q('SELECT x.id, x.task_id, x.reason, x.new_due_date, x.new_due_time, x.status, x.decision_note, x.created_at, x.decided_at,
@@ -265,6 +267,9 @@ function act_job_save(array $in, array $me): void
     $job = $id ? load_job($id, $me) : null;
     if ($job && !$admin && !((int)$job['created_by'] === $me['id'] && $job['status'] === 'requested')) {
         fail('Only admins can edit a job once it has been accepted.', 403);
+    }
+    if ($job && !$admin) {
+        require_unlocked('job', $id, $me); // a job they logged, two hours on (inc/edit_lock.php)
     }
     $v = [
         'title' => str_in($in['title'] ?? '', 190),

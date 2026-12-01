@@ -191,8 +191,9 @@
           <i class="ti ti-${mine.status === 'confirmed' ? 'circle-check' : 'alert-triangle'} sk-tk-icon"></i>
           <div class="main-col"><b>${mine.status === 'confirmed' ? 'You confirmed this takeover' : 'You reported a difference when you took over'}</b>
             <div class="small">${esc(fmtDateTime(mine.at))}. ${mine.status === 'confirmed' ? `Everything ${esc(firstName(latest.user_name))} ${admin ? 'recorded' : 'left'} was here.`
-              : 'Your manager has been told, with your photo.'} Your own count before you leave is checked against what you found.</div></div>
-          ${tk.can ? '<button class="btn sm" data-takeover><i class="ti ti-pencil"></i>Change</button>' : ''}</div>`
+              : 'Your manager has been told, with your photo.'} Your own count before you leave is checked against what you found.</div>
+            ${tk.lock?.locked || tk.lock?.open_until ? `<div style="margin-top:6px">${App.lockNote(tk.lock)}</div>` : ''}</div>
+          ${tk.can ? '<button class="btn sm" data-takeover><i class="ti ti-pencil"></i>Change</button>' : App.lockButton(tk.lock, 'edit', 'btn sm')}</div>`
         : ask ? `<div class="card sk-takeover out"><i class="ti ti-clipboard-check sk-tk-icon"></i>
           <div class="main-col"><b>Taking over here?</b><div class="small">Before you start, check that what ${esc(latest.user_name)} ${admin ? 'recorded' : 'left'}
             on ${esc(fmtDate(latest.report_date))} is all here. Anything already missing then stays on that handover, not on you.</div></div>
@@ -234,6 +235,7 @@
       const reload = () => load().catch(App.fail);
       $$('[data-record]', box).forEach((b) => b.addEventListener('click', record));
       $$('[data-takeover]', box).forEach((b) => b.addEventListener('click', () => App.takeoverStock({ school: r.school, count: latest, mine }, reload)));
+      App.bindLock(box, tk.lock || {}, reload);
       bindDeletes(box, reload);
       // Tap a count to see what was left that day and its photos.
       $$('[data-count] > .li', box).forEach((row) => row.addEventListener('click', () => {

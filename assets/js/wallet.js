@@ -140,7 +140,9 @@
     try { t = (await api('txn_get', { query: { id } })).txn; } catch (e) { App.closeTop(); App.fail(e); return; }
     const admin = isAdmin();
     const mine = t.user_id == App.user.id;
-    const editable = t.kind === 'debit' && (admin || (mine && ['posted', 'queried'].includes(t.status)));
+    // Staff change or delete an unreviewed expense for 2 hours after entering it; then they ask an admin (editlock.js).
+    const editable = t.kind === 'debit' && (admin || (mine && ['posted', 'queried'].includes(t.status) && !t.lock?.locked));
+    const deletable = admin || (editable && !t.lock?.delete_locked);
     const sign = t.kind === 'credit' ? 1 : t.kind === 'adjust' ? Math.sign(t.effect) : -1;
     const title = t.kind === 'credit' ? t.category : t.kind === 'adjust' ? 'Balance adjustment' : (t.category || 'Expense');
     $('.drawer-head h2', el).textContent = title;
@@ -151,7 +153,7 @@
         review_rejected: 'Rejected', review_posted: 'Moved back to pending', credit_send: 'Sent', adjust: 'Adjusted', attachment_delete: 'Removed a file' }[h.action] || h.action;
       return `<div class="qa"><div class="q">${esc(fmtDateTime(h.created_at))} · ${esc(h.name || 'System')}</div><div class="a">${esc(what)}${d.note ? ': ' + esc(d.note) : ''}${d.reply ? ': ' + esc(d.reply) : ''}</div></div>`;
     }).join('');
-    $('.drawer-body', el).innerHTML = `
+    $('.drawer-body', el).innerHTML = `${mine ? App.lockNote(t.lock) : ''}
       <div style="text-align:center;padding:6px 0 16px">
         <div class="li-icon ${txnTone(t)}" style="margin:0 auto 8px;width:48px;height:48px"><i class="ti ti-${catIcon(t.category)}" style="font-size:24px"></i></div>
         <div style="font-size:30px;font-weight:600;${t.status === 'rejected' ? 'text-decoration:line-through' : ''}" class="${sign > 0 ? 'in' : 'out'} num">${money(Math.abs(t.amount) * (sign || -1), { sign: true })}</div>
@@ -202,8 +204,11 @@
       else btns.push('<button class="btn" data-rv="posted"><i class="ti ti-arrow-back-up"></i>Undo approval</button>');
     }
     if (editable) btns.unshift('<button class="btn" id="tx-edit"><i class="ti ti-edit"></i>Edit</button>');
-    if (admin || (mine && editable)) btns.unshift(`<button class="btn ghost danger" id="tx-del" title="Delete"><i class="ti ti-trash"></i>${admin ? '' : 'Delete'}</button>`);
-    if (btns.length) { foot.innerHTML = btns.join(''); el.appendChild(foot); }
+    else if (mine) btns.unshift(App.lockButton(t.lock));
+    if (admin || (mine && deletable)) btns.unshift(`<button class="btn ghost danger" id="tx-del" title="Delete"><i class="ti ti-trash"></i>${admin ? '' : 'Delete'}</button>`);
+    else if (mine) btns.unshift(App.lockButton(t.lock, 'delete', 'btn ghost danger'));
+    if (btns.some(Boolean)) { foot.innerHTML = btns.join(''); el.appendChild(foot); }
+    App.bindLock(foot, t.lock || {}, () => { App.closeTop(); openTxn(t.id); });
     $$('[data-rv]', el).forEach((b) => b.addEventListener('click', () => review([t.id], b.dataset.rv)));
     $('#tx-edit', el)?.addEventListener('click', () => { App.closeTop(); openExpense(t); });
     $('#tx-del', el)?.addEventListener('click', async () => {

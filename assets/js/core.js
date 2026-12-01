@@ -165,7 +165,11 @@
     setTimeout(() => el.remove(), isErr ? 5000 : 2800);
   }
   App.toast = toast;
-  App.fail = (e) => { if (e?.message !== 'Signed out') toast(e?.message || String(e), true); };
+  App.fail = (e) => {
+    if (e?.message === 'Signed out') return;
+    if (e?.data?.locked && App.onLocked) { App.onLocked(e); return; } // entered over 2 hours ago: offer to ask an admin (editlock.js)
+    toast(e?.message || String(e), true);
+  };
 
   /* ----------------------------------------------------------- overlays */
   const stack = [];
@@ -520,6 +524,7 @@
         { href: 'balances', icon: 'wallet', text: 'Balances' },
         { href: 'ledger', icon: 'list-details', text: 'Ledger' },
         { href: 'payroll', icon: 'report-money', text: 'Payroll', badge: 'payroll' },
+        { href: 'edit-requests', icon: 'lock-open', text: 'Edit requests', badge: 'edit_requests' },
         { label: 'Company' },
         { href: 'company', icon: 'building-bank', text: 'Company wallet' },
         { href: 'projects', icon: 'briefcase', text: 'Projects' },
@@ -711,6 +716,7 @@
     if ('clock_problems' in p) App.badges.attendance = p.clock_problems;
     if ('overtime' in p) App.badges.overtime = p.overtime;
     if ('my_overtime' in p) App.badges.my_overtime = p.my_overtime;
+    if ('edit_requests' in p) App.badges.edit_requests = p.edit_requests;
     $$('[data-badge]').forEach((b) => {
       const n = App.badges[b.dataset.badge] || 0;
       b.textContent = n;

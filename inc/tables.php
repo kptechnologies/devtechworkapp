@@ -2,7 +2,7 @@
 /** Database tables (MySQL 5.7+ / MariaDB 10.3+). Safe to run repeatedly. */
 
 /** Bump when table_sql() or column_sql() changes; ensure_schema() then upgrades existing installs. */
-const SCHEMA_VERSION = 35;
+const SCHEMA_VERSION = 36;
 function table_sql(): array
 {
     $t = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
@@ -922,6 +922,30 @@ function table_sql(): array
             KEY idx_count (count_src, count_id),
             KEY idx_school (school, takeover_date),
             KEY idx_count_by (count_by, status)
+        ) $t",
+        // v36: staff can change what they enter for 2 hours (inc/edit_lock.php). After that they ask an admin here.
+        // action 'edit' or 'delete'; status 'pending', 'approved' or 'declined'. An approved edit reopens the record to
+        // its owner until open_until; an approved delete removes it there and then. label and link keep what the record
+        // was and where it opened, so the request still reads right once the record is gone.
+        "CREATE TABLE IF NOT EXISTS edit_requests (
+            id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            user_id INT UNSIGNED NOT NULL,
+            record_type VARCHAR(16) NOT NULL,
+            record_id INT UNSIGNED NOT NULL,
+            action VARCHAR(6) NOT NULL DEFAULT 'edit',
+            reason VARCHAR(1000) NOT NULL,
+            label VARCHAR(255) NOT NULL DEFAULT '',
+            link VARCHAR(120) NOT NULL DEFAULT '',
+            entered_at DATETIME NULL,
+            status VARCHAR(10) NOT NULL DEFAULT 'pending',
+            decided_by INT UNSIGNED NULL,
+            decided_at DATETIME NULL,
+            decision_note VARCHAR(1000) NOT NULL DEFAULT '',
+            open_until DATETIME NULL,
+            created_at DATETIME NOT NULL,
+            KEY idx_record (record_type, record_id, user_id, status),
+            KEY idx_status (status, created_at),
+            KEY idx_user (user_id, created_at)
         ) $t",
     ];
 }

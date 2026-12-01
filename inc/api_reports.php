@@ -375,6 +375,7 @@ function act_report_get(array $in, array $me): void
     $r['attachments'] = attachments_for('report', [$r['id']])[(int)$r['id']] ?? [];
     $r['handover_photos'] = handover_photos([(int)$r['id']])[(int)$r['id']] ?? [];
     $r['expenses'] = q("SELECT id, category, amount, status, txn_date FROM wallet_txns WHERE report_id = ? ORDER BY id", [$r['id']])->fetchAll();
+    $r['lock'] = edit_lock_for('report', (int)$r['id'], $me);
     json_out(['ok' => true, 'report' => $r]);
 }
 
@@ -382,6 +383,9 @@ function act_report_save(array $in, array $me): void
 {
     $id = (int)($in['id'] ?? 0);
     $existing = $id ? load_report($id, $me) : null;
+    if ($existing) {
+        require_unlocked('report', $id, $me); // two hours after it was sent, only an admin changes it (inc/edit_lock.php)
+    }
     [$data, $errors] = clean_report((array)($in['data'] ?? []), $existing['data'] ?? null);
     $handover = handover_uploads($data, $existing, $errors);
     if ($errors) {
