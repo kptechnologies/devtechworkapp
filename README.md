@@ -64,6 +64,19 @@ The first run uploads every file. Later runs only upload what changed.
 
 Balances refresh on every open screen about every 10 seconds, so staff see money arrive and admins see expenses come in without reloading.
 
+## Chat
+
+**Chat** (in the menu, and the speech-bubble button at the top of every page) is live messaging inside the portal.
+
+- **Direct messages**: anyone can message any active person. Press **New** and pick them.
+- **Group chats**: admins, managers, sub admins and supervisors can make a group (**New → New group**). The person who made it, or an admin, can rename it, add people and remove people from the **ⓘ** button. Other members can leave.
+- Messages can carry photos, PDFs and Word or Excel files. Paste a screenshot straight into the message box.
+- It shows who's **online**, when someone is **typing**, and ticks for **sent** (✓) and **seen** (✓✓). In a group, hold the pointer over ✓✓ to see who has read it.
+- Anyone can delete their own messages. Admins can delete any message.
+- The menu badge counts chats with unread messages. People who have phone alerts turned on get one for each new message, unless they have that chat open.
+- New messages arrive within about 3 seconds while the chat page is open. Like the rest of the portal, it works by checking the server regularly, so it needs no extra setup on cPanel.
+- Chat files can only be opened by the people in that chat.
+
 ## Two-hour edit lock
 
 Staff can change or delete what they enter for **2 hours** (change this under **Settings → Edit lock**). After that, only an admin can. This applies to daily reports, expenses, overtime reports, job requests staff log, lesson plans and class logs, and stock takeover checks. It also covers removing their photos and files, including photos on job updates. Managers, sub admins and supervisors are held to the same rule; admins never are.
