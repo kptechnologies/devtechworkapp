@@ -29,6 +29,7 @@ require __DIR__ . '/inc/discipline.php';
 require __DIR__ . '/inc/api_statements.php';
 require __DIR__ . '/inc/api_overtime.php';
 require __DIR__ . '/inc/edit_lock.php';
+require __DIR__ . '/inc/api_chat.php';
 
 start_session();
 ensure_schema();
@@ -79,7 +80,8 @@ $getAllowed = ['session', 'pulse', 'statement_ack_pending', 'statement_acks', 'h
     'notices_active', 'notices_list', 'notice_get', 'push_key', 'alerts_status', 'ideas_list', 'idea_get', 'reminders_mine',
     'clock_problems', 'ai_status', 'ai_runs', 'ai_suggestions', 'ai_chats', 'docs_list', 'doc_get', 'doc_access_get', 'gdrive_status',
     'my_statement', 'staff_visibility', 'weekly_report_mine', 'weekly_reports', 'staff_statement', 'statements_mine',
-    'overtime_mine', 'overtime_list', 'overtime_get', 'overtime_export', 'edit_requests_list'];
+    'overtime_mine', 'overtime_list', 'overtime_get', 'overtime_export', 'edit_requests_list',
+    'chat_list', 'chat_people', 'chat_get', 'chat_sync'];
 
 $fn = 'act_' . $action;
 if ($action === '' || !function_exists($fn)) {
@@ -237,7 +239,9 @@ function act_pulse(array $in, array $me): void
         'due_reminders' => due_reminders_for($me['id']),
         'statement_ack_pending' => (bool)statement_ack_pending_row($me['id']),
         'my_overtime' => overtime_unanswered($me['id']),
+        'chat'    => chat_badge($me),
     ] + job_badges($me);
+    chat_touch_seen($me);
     if (is_management($me)) {
         $out['overtime'] = count(overtime_claims_pending($me['id']));
     }

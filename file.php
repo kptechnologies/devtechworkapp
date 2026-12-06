@@ -46,6 +46,11 @@ if ($a['owner_type'] === 'schooldoc') {
     $school = q('SELECT c.name FROM school_docs d JOIN clients c ON c.id = d.client_id WHERE d.id = ?', [$a['owner_id']])->fetchColumn();
     $managerFile = $school !== false && school_doc_can_view((string)$school, $me);
 }
+// Files sent in a chat: the people in that chat.
+if ($a['owner_type'] === 'chatmsg') {
+    $managerFile = (bool)q('SELECT 1 FROM chat_messages x JOIN chat_members m ON m.chat_id = x.chat_id AND m.user_id = ? WHERE x.id = ?',
+        [$me['id'], $a['owner_id']])->fetchColumn();
+}
 if (!is_admin($me) && !$managerFile) {
     $owner = match ($a['owner_type']) {
         'report', 'ho_front', 'ho_back', 'ho_kit' => q('SELECT user_id FROM reports WHERE id = ?', [$a['owner_id']])->fetchColumn(),

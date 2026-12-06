@@ -534,6 +534,7 @@
         { href: 'ai', icon: 'sparkles', text: 'AI assistant' },
         { href: 'jobs', icon: 'clipboard-list', text: 'Job orders', badge: 'jobs', mobile: true },
         { href: 'notices', icon: 'speakerphone', text: 'Notices', badge: 'notices' },
+        { href: 'chat', icon: 'messages', text: 'Chat', badge: 'chat' },
         { href: 'memos', icon: 'mail', text: 'Memos & requests', badge: 'memos' },
         { href: 'ideas', icon: 'bulb', text: 'Ideas & plans', badge: 'ideas' },
         { href: 'reports', icon: 'clipboard-text', text: 'Work reports', mobile: true },
@@ -566,6 +567,7 @@
         { label: 'Manage' },
         { href: 'ai', icon: 'sparkles', text: 'AI assistant' },
         { href: 'jobs', icon: 'clipboard-list', text: 'Job orders', badge: 'jobs', mobile: true },
+        { href: 'chat', icon: 'messages', text: 'Chat', badge: 'chat' },
         { href: 'memos', icon: 'mail', text: 'Memos', badge: 'memos', mobile: true },
         { href: 'notices', icon: 'speakerphone', text: 'Notices', badge: 'notices' },
         { href: 'ideas', icon: 'bulb', text: 'Ideas & plans', badge: 'ideas' },
@@ -615,6 +617,7 @@
       { href: 'my-week', icon: 'chart-line', text: 'My weekly report' },
       { href: 'queries', icon: 'alert-triangle', text: 'My queries', badge: 'queries' },
       { href: 'notices', icon: 'speakerphone', text: 'Notices', badge: 'notices' },
+      { href: 'chat', icon: 'messages', text: 'Chat', badge: 'chat' },
       { href: 'memos', icon: 'mail', text: 'Notes & memos', badge: 'memos' },
       { href: 'ideas', icon: 'bulb', text: 'Ideas & plans', badge: 'ideas' },
       { href: 'requests', icon: 'cash', text: 'Funding requests' },
@@ -641,6 +644,7 @@
             <div class="title" id="page-title"></div>
             <div class="spacer"></div>
             <span class="live" id="live-dot" title="Balances update automatically">Live</span>
+            <a class="icon-btn" id="chat-btn" href="#/chat" aria-label="Chat" title="Chat"><i class="ti ti-messages"></i><span class="dot hide" id="chat-dot"></span></a>
             <button class="icon-btn" id="theme-btn" aria-label="Toggle dark mode"><i class="ti ti-moon"></i></button>
             <button class="icon-btn" id="bell-btn" aria-label="Notifications"><i class="ti ti-bell"></i><span class="dot hide" id="bell-dot"></span></button>
             <button class="icon-btn desktop-only" id="logout-btn" aria-label="Sign out" title="Sign out"><i class="ti ti-logout"></i></button>
@@ -717,6 +721,11 @@
     if ('overtime' in p) App.badges.overtime = p.overtime;
     if ('my_overtime' in p) App.badges.my_overtime = p.my_overtime;
     if ('edit_requests' in p) App.badges.edit_requests = p.edit_requests;
+    if ('chat' in p) {
+      App.badges.chat = p.chat;
+      const d = $('#chat-dot');
+      if (d) { d.textContent = p.chat > 9 ? '9+' : p.chat; d.classList.toggle('hide', !p.chat); }
+    }
     $$('[data-badge]').forEach((b) => {
       const n = App.badges[b.dataset.badge] || 0;
       b.textContent = n;

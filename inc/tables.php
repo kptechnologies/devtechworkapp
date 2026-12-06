@@ -2,7 +2,7 @@
 /** Database tables (MySQL 5.7+ / MariaDB 10.3+). Safe to run repeatedly. */
 
 /** Bump when table_sql() or column_sql() changes; ensure_schema() then upgrades existing installs. */
-const SCHEMA_VERSION = 36;
+const SCHEMA_VERSION = 37;
 function table_sql(): array
 {
     $t = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
@@ -948,6 +948,37 @@ function table_sql(): array
             KEY idx_status (status, created_at),
             KEY idx_user (user_id, created_at)
         ) $t",
+        // v37: real-time chat. kind 'direct' (two people; direct_key = "lowId-highId" keeps one chat per pair) or 'group'.
+        // Each member's last_read_id counts their unread messages; seen_at and typing_at drive "online" and "typing…".
+        // Files on a message are attachments of type 'chatmsg'.
+        "CREATE TABLE IF NOT EXISTS chats (
+            id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            kind VARCHAR(8) NOT NULL DEFAULT 'direct',
+            name VARCHAR(120) NOT NULL DEFAULT '',
+            direct_key VARCHAR(30) NULL UNIQUE,
+            created_by INT UNSIGNED NOT NULL,
+            last_message_id INT UNSIGNED NOT NULL DEFAULT 0,
+            created_at DATETIME NOT NULL
+        ) $t",
+        "CREATE TABLE IF NOT EXISTS chat_members (
+            chat_id INT UNSIGNED NOT NULL,
+            user_id INT UNSIGNED NOT NULL,
+            last_read_id INT UNSIGNED NOT NULL DEFAULT 0,
+            seen_at DATETIME NULL,
+            typing_at DATETIME NULL,
+            joined_at DATETIME NOT NULL,
+            PRIMARY KEY (chat_id, user_id),
+            KEY idx_user (user_id)
+        ) $t",
+        "CREATE TABLE IF NOT EXISTS chat_messages (
+            id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            chat_id INT UNSIGNED NOT NULL,
+            user_id INT UNSIGNED NOT NULL,
+            body TEXT NOT NULL,
+            deleted_at DATETIME NULL,
+            created_at DATETIME NOT NULL,
+            KEY idx_chat (chat_id, id)
+        ) $t",
     ];
 }
 
@@ -1044,6 +1075,8 @@ function column_sql(): array
         ['users', 'leave_note', "VARCHAR(200) NOT NULL DEFAULT ''"],
         // v33: how many items a report's stock count is short of the last handover, for the Work reports list
         ['reports', 'stock_short', 'SMALLINT UNSIGNED NOT NULL DEFAULT 0'],
+        // v37: when the person last had the portal open, for "online" in chat
+        ['users', 'last_seen_at', 'DATETIME NULL'],
     ];
 }
 
