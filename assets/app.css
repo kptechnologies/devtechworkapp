@@ -864,3 +864,55 @@ label.chat-person { cursor: pointer; }
   .chat-del { opacity: .6; }
   .chat-img img { max-width: 200px; max-height: 200px; }
 }
+
+/* In-app calls (assets/js/calls.js): a full-screen call that can shrink to a small card while you use the portal. */
+.call-ui { position: fixed; inset: 0; z-index: 68; background: radial-gradient(circle at 50% 30%, #2b2650, #12111a 70%); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: calc(28px + env(safe-area-inset-top)) 20px calc(28px + env(safe-area-inset-bottom)); animation: fade .15s; overflow: hidden; }
+.call-remote { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; display: none; }
+.call-ui.has-video .call-remote { display: block; }
+.call-audio { display: none; }
+.call-min { position: absolute; top: calc(14px + env(safe-area-inset-top)); left: 14px; z-index: 2; width: 40px; height: 40px; border-radius: 50%; border: 0; background: rgba(255,255,255,.14); color: #fff; display: grid; place-items: center; cursor: pointer; font-size: 18px; }
+.call-min:hover { background: rgba(255,255,255,.24); }
+.call-min[hidden] { display: none; }
+.call-who { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 14px; margin-top: 10vh; text-align: center; }
+.call-av { width: 104px; height: 104px; border-radius: 50%; background: var(--brand); color: #fff; display: grid; place-items: center; font-size: 36px; font-weight: 600; box-shadow: 0 0 0 10px rgba(127,119,221,.18), 0 0 0 22px rgba(127,119,221,.08); }
+.call-name { font-size: 24px; font-weight: 600; }
+.call-status { font-size: 15px; color: rgba(255,255,255,.75); margin-top: 4px; font-variant-numeric: tabular-nums; max-width: 340px; }
+.call-note { font-size: 13px; color: rgba(255,255,255,.7); min-height: 18px; }
+.call-ui.has-video .call-who { margin-top: 0; align-self: center; padding: 8px 16px; border-radius: 14px; background: rgba(0,0,0,.35); flex-direction: row; gap: 10px; }
+.call-ui.has-video .call-av { display: none; }
+.call-ui.has-video .call-name { font-size: 16px; }
+.call-ui.has-video .call-status { font-size: 13px; margin-top: 0; }
+.call-ui.has-video .call-txt { text-align: left; }
+.call-self { display: none; position: absolute; z-index: 2; right: 16px; bottom: calc(130px + env(safe-area-inset-bottom)); width: 112px; height: 150px; object-fit: cover; border-radius: 14px; background: #000; box-shadow: 0 6px 24px rgba(0,0,0,.45); }
+.call-self.mirror { transform: scaleX(-1); }
+.call-ui.has-self .call-self { display: block; }
+.call-bar { position: relative; z-index: 1; display: flex; gap: 18px; justify-content: center; flex-wrap: wrap; }
+.call-btn { display: flex; flex-direction: column; align-items: center; gap: 6px; border: 0; background: transparent; color: #fff; font: inherit; font-size: 12px; cursor: pointer; padding: 0; }
+.call-btn i { width: 60px; height: 60px; border-radius: 50%; display: grid; place-items: center; font-size: 26px; background: rgba(255,255,255,.16); transition: background .15s, transform .1s; }
+.call-btn:hover i { background: rgba(255,255,255,.26); }
+.call-btn:active i { transform: scale(.94); }
+.call-btn.off i { background: #fff; color: #12111a; }
+.call-btn:disabled { opacity: .45; cursor: default; }
+.call-btn[hidden] { display: none; }
+.call-end i, .call-end:hover i { background: #E5484D; }
+.call-accept i, .call-accept:hover i { background: #30A46C; animation: call-pulse 1.4s ease-in-out infinite; }
+.call-ui.over .call-status { color: #fff; font-size: 16px; }
+.call-ui.over .call-av { box-shadow: none; opacity: .8; }
+@keyframes call-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(48,164,108,.55); } 50% { box-shadow: 0 0 0 14px rgba(48,164,108,0); } }
+
+/* Small: a card in the corner; tap it to go back to the full call. */
+.call-ui.mini { inset: auto 16px 16px auto; width: 300px; max-width: calc(100% - 24px); height: auto; padding: 10px 10px 10px 14px; border-radius: 16px; flex-direction: row; align-items: center; gap: 12px; box-shadow: 0 10px 34px rgba(0,0,0,.4); cursor: pointer; }
+.call-ui.mini .call-remote, .call-ui.mini .call-self, .call-ui.mini .call-min, .call-ui.mini .call-note { display: none; }
+.call-ui.mini .call-who, .call-ui.mini.has-video .call-who { margin: 0; flex-direction: row; gap: 10px; padding: 0; background: none; flex: 1; min-width: 0; }
+.call-ui.mini .call-av, .call-ui.mini.has-video .call-av { display: grid; width: 40px; height: 40px; font-size: 15px; box-shadow: none; flex-shrink: 0; }
+.call-ui.mini .call-txt { text-align: left; min-width: 0; }
+.call-ui.mini .call-name { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.call-ui.mini .call-status { font-size: 13px; margin: 0; }
+.call-ui.mini .call-bar > :not(.call-end) { display: none; }
+.call-ui.mini .call-btn span { display: none; }
+.call-ui.mini .call-btn i { width: 44px; height: 44px; font-size: 20px; }
+@media (max-width: 760px) {
+  .call-ui.mini { left: 12px; right: 12px; width: auto; bottom: calc(76px + env(safe-area-inset-bottom)); }
+  .call-bar { gap: 14px; }
+  .call-btn i { width: 56px; height: 56px; }
+}

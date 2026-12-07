@@ -799,6 +799,7 @@
       $('#live-dot')?.classList.remove('off');
       setBadges(p);
       if ('chat_alert' in p) App.chatAlert?.(p.chat_alert);
+      if ('call' in p) App.callIncoming?.(p.call);
       const prev = App.wallet?.balance;
       App.wallet = p.wallet;
       $$('[data-live-balance]').forEach((el) => {

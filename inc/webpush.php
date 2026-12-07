@@ -173,7 +173,7 @@ function push_to_users(array $userIds, string $title, string $body = '', string 
     foreach ($subs as $s) {
         try {
             $code = webpush_send($s, ['title' => $title, 'body' => mb_substr($body, 0, 240), 'link' => $link,
-                'tag' => isset($extra['rid']) ? 'rem-' . $extra['rid'] : ($link ?: 'portal')] + $extra);
+                'tag' => $extra['tag'] ?? (isset($extra['rid']) ? 'rem-' . $extra['rid'] : ($link ?: 'portal'))] + $extra);
             if (in_array($code, [404, 410], true)) {
                 q('DELETE FROM push_subscriptions WHERE id = ?', [$s['id']]);
             } elseif ($code >= 200 && $code < 300) {

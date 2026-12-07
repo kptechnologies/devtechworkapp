@@ -343,6 +343,10 @@ function act_chat_get(array $in, array $me): void
         chat_log_read($c, $me, (int)$c['last_message_id']);
     }
     $other = $c['kind'] === 'direct' ? current(array_filter($members, fn($m) => $m['id'] !== $me['id'])) ?: null : null;
+    // Management can ring the other person from the chat: their number, as on the People page (not shown to other staff).
+    if ($other && is_management($me)) {
+        $other['phone'] = (string)q('SELECT phone FROM users WHERE id = ?', [$other['id']])->fetchColumn();
+    }
     json_out(['ok' => true, 'chat' => [
         'id' => $c['id'], 'kind' => $c['kind'],
         'title' => $c['kind'] === 'direct' ? ($other['name'] ?? 'Former member') : $c['name'],
@@ -602,5 +606,6 @@ function act_chat_sync(array $in, array $me): void
     }
     $out['badge'] = chat_badge($me);
     $out['alert'] = $out['badge'] ? chat_alert($me) : null;
+    $out['call'] = call_incoming($me); // rings sooner on the chat page than waiting for pulse
     json_out($out);
 }

@@ -35,6 +35,21 @@ return [
     'upload_max_video_mb' => 50, // overtime evidence videos; also capped by PHP's upload_max_filesize and post_max_size
     'poll_seconds'    => 10,
 
+    // In-app voice and video calls in the chat. Calls go phone to phone where the networks allow it; on mobile data
+    // many can only connect through a relay (TURN). Fill in ONE of the three options below; leave the rest empty.
+    'calls' => [
+        // 1. Cloudflare (has a free allowance): dash.cloudflare.com → Realtime → TURN Server → Create. Paste the
+        //    "Turn Token ID" and its "API Token" (the key secret, shown only once).
+        'cloudflare_key_id'    => '',
+        'cloudflare_api_token' => '',
+        // 2. Your own coturn server set up with use-auth-secret and static-auth-secret=<the same secret as here>.
+        'turn_urls'   => [],   // e.g. ['turn:turn.example.com:3478', 'turns:turn.example.com:5349']
+        'turn_secret' => '',
+        // 3. Any provider with a fixed login, e.g. Metered: copy the iceServers list from its dashboard, like
+        //    [['urls' => 'turn:global.relay.example.com:80', 'username' => '...', 'credential' => '...']]
+        'ice_servers' => [],
+    ],
+
     'locations' => [
         'Donbrowno College', 'Donbrowno Primary', 'Tenderlinks College', 'Tenderlinks Primary',
         'Mayday School', 'Soar High', 'Brightland School', 'Office', 'Other (specify in remarks)',

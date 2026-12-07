@@ -2,7 +2,7 @@
 /** Database tables (MySQL 5.7+ / MariaDB 10.3+). Safe to run repeatedly. */
 
 /** Bump when table_sql() or column_sql() changes; ensure_schema() then upgrades existing installs. */
-const SCHEMA_VERSION = 38;
+const SCHEMA_VERSION = 39;
 function table_sql(): array
 {
     $t = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
@@ -989,6 +989,27 @@ function table_sql(): array
             upto_id INT UNSIGNED NOT NULL,
             read_at DATETIME NOT NULL,
             KEY idx_chat (chat_id, upto_id)
+        ) $t",
+        // v39: in-app calls in one-to-one chats (inc/api_calls.php). status: ringing, active, then ended, missed, declined
+        // or busy. offer/answer are the two browsers' session descriptions; *_seen_at is each side's last check-in.
+        "CREATE TABLE IF NOT EXISTS chat_calls (
+            id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            chat_id INT UNSIGNED NOT NULL,
+            caller_id INT UNSIGNED NOT NULL,
+            callee_id INT UNSIGNED NOT NULL,
+            video TINYINT(1) NOT NULL DEFAULT 0,
+            status VARCHAR(10) NOT NULL DEFAULT 'ringing',
+            offer MEDIUMTEXT NULL,
+            answer MEDIUMTEXT NULL,
+            caller_seen_at DATETIME NULL,
+            callee_seen_at DATETIME NULL,
+            created_at DATETIME NOT NULL,
+            answered_at DATETIME NULL,
+            ended_at DATETIME NULL,
+            ended_by INT UNSIGNED NULL,
+            KEY idx_status (status),
+            KEY idx_callee (callee_id, status),
+            KEY idx_chat (chat_id, id)
         ) $t",
     ];
 }
