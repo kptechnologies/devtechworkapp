@@ -30,11 +30,14 @@ jobs:
           protocol: ftps
           server-dir: ${{ vars.FTP_SERVER_DIR || './' }}
           # Live settings (incl. the root .htaccess with HTTPS forced), receipts/photos and the installer stay untouched.
+          # A pattern without a slash matches that file name in every folder, so "!*/**/.htaccess" keeps
+          # uploading the .htaccess files in subfolders (download/, inc/); only the root one is left alone.
           exclude: |
             **/.git*
             **/.git*/**
             .github/**
             .htaccess
+            !*/**/.htaccess
             config.php
             config.sample.php
             install.php
