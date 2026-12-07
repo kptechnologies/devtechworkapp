@@ -467,6 +467,99 @@ function act_chat_message_reads(array $in, array $me): void
 }
 
 /**
+ * Read log, for management: one person's group messages and when they read each, newest first.
+ * Covers the groups the viewer is in (all of them, or one with chat_id). A group the person has left counts up to the
+ * last message they read there. Deleted messages and the person's own messages are left out.
+ * in: user_id, chat_id (optional), show ('unread' for only what they haven't read), before (message id, for older ones),
+ * lists (1 to also get the people and groups to pick from).
+ * read_at is null for a message read before read times were kept (v38), or not read yet (read false).
+ */
+function act_chat_read_log(array $in, array $me): void
+{
+    if (!is_management($me)) {
+        fail('Only management can see the read log.', 403);
+    }
+    $out = ['ok' => true];
+    if (!empty($in['lists'])) {
+        // Everyone in a group with me, and my groups.
+        $out['people'] = q("SELECT DISTINCT u.id, u.name, u.role, u.job_title, u.active FROM chat_members mine
+            JOIN chats c ON c.id = mine.chat_id AND c.kind = 'group' JOIN chat_members m ON m.chat_id = c.id AND m.user_id <> mine.user_id
+            JOIN users u ON u.id = m.user_id WHERE mine.user_id = ? ORDER BY u.name", [$me['id']])->fetchAll();
+        foreach ($out['people'] as &$p) {
+            $p['id'] = (int)$p['id'];
+            $p['active'] = (bool)$p['active'];
+        }
+        unset($p);
+        $out['groups'] = q("SELECT c.id, c.name FROM chat_members mine JOIN chats c ON c.id = mine.chat_id AND c.kind = 'group'
+            WHERE mine.user_id = ? ORDER BY c.name", [$me['id']])->fetchAll();
+        foreach ($out['groups'] as &$g) {
+            $g['id'] = (int)$g['id'];
+        }
+        unset($g);
+    }
+    $uid = (int)($in['user_id'] ?? 0);
+    if (!$uid) {
+        json_out($out);
+    }
+    $u = q('SELECT id, name, role, job_title, active, (last_seen_at IS NOT NULL AND last_seen_at > NOW() - INTERVAL 45 SECOND) AS online
+        FROM users WHERE id = ?', [$uid])->fetch();
+    if (!$u) {
+        fail('Person not found.', 404);
+    }
+    $chatId = (int)($in['chat_id'] ?? 0);
+    if ($chatId && chat_load($chatId, $me)['kind'] !== 'group') {
+        fail('The read log covers group chats.');
+    }
+    // Group messages from others that the person was there to read: in a group they're in, or one they read in before leaving.
+    $from = "FROM chat_messages x
+        JOIN chats c ON c.id = x.chat_id AND c.kind = 'group'
+        JOIN chat_members mine ON mine.chat_id = x.chat_id AND mine.user_id = ?
+        LEFT JOIN chat_members m ON m.chat_id = x.chat_id AND m.user_id = ?";
+    $where = "WHERE x.user_id <> ? AND x.deleted_at IS NULL
+        AND (m.user_id IS NOT NULL OR x.id <= (SELECT MAX(r2.upto_id) FROM chat_reads r2 WHERE r2.chat_id = x.chat_id AND r2.user_id = ?))";
+    $p = [$me['id'], $uid, $uid, $uid];
+    if ($chatId) {
+        $where .= ' AND x.chat_id = ?';
+        $p[] = $chatId;
+    }
+    // Read: my read pointer is past it (it only moves forward), or a logged read covers it (also after leaving or rejoining).
+    $readSql = "((m.last_read_id IS NOT NULL AND x.id <= m.last_read_id)
+        OR EXISTS (SELECT 1 FROM chat_reads r3 WHERE r3.chat_id = x.chat_id AND r3.user_id = ? AND r3.from_id < x.id AND r3.upto_id >= x.id))";
+    $s = q("SELECT COUNT(*) AS total, COALESCE(SUM($readSql), 0) AS n_read $from $where", array_merge([$uid], $p))->fetch();
+    $last = q('SELECT MAX(r.read_at) FROM chat_reads r JOIN chat_members mine ON mine.chat_id = r.chat_id AND mine.user_id = ?
+        WHERE r.user_id = ?' . ($chatId ? ' AND r.chat_id = ?' : ''), array_merge([$me['id'], $uid], $chatId ? [$chatId] : []))->fetchColumn();
+    $out['person'] = ['id' => (int)$u['id'], 'name' => $u['name'], 'role' => $u['role'], 'job_title' => $u['job_title'],
+        'active' => (bool)$u['active'], 'online' => (bool)$u['online']];
+    $out['summary'] = ['total' => (int)$s['total'], 'read' => (int)$s['n_read'], 'unread' => (int)$s['total'] - (int)$s['n_read'],
+        'last_read_at' => $last ?: null];
+
+    $page = $where;
+    $pp = $p;
+    if (($in['show'] ?? '') === 'unread') {
+        $page .= " AND NOT $readSql";
+        $pp[] = $uid;
+    }
+    if ($before = (int)($in['before'] ?? 0)) {
+        $page .= ' AND x.id < ?';
+        $pp[] = $before;
+    }
+    $rows = q("SELECT x.id, x.chat_id, x.user_id, x.body, x.created_at, c.name AS chat_name, su.name AS user_name,
+        $readSql AS is_read,
+        (SELECT MIN(r.read_at) FROM chat_reads r WHERE r.chat_id = x.chat_id AND r.user_id = ? AND r.from_id < x.id AND r.upto_id >= x.id) AS read_at,
+        " . chat_first_file_sql('x.id') . " AS file
+        $from JOIN users su ON su.id = x.user_id $page ORDER BY x.id DESC LIMIT " . (CHAT_PAGE + 1),
+        array_merge([$uid, $uid], $pp))->fetchAll();
+    $out['more'] = count($rows) > CHAT_PAGE;
+    $out['items'] = array_map(fn($r) => [
+        'id' => (int)$r['id'], 'chat_id' => (int)$r['chat_id'], 'chat_name' => $r['chat_name'],
+        'user_id' => (int)$r['user_id'], 'user_name' => $r['user_name'], 'created_at' => $r['created_at'],
+        'preview' => mb_substr(chat_preview_text((string)$r['body'], $r['file']), 0, 300),
+        'read' => (bool)$r['is_read'], 'read_at' => $r['read_at'],
+    ], array_slice($rows, 0, CHAT_PAGE));
+    json_out($out);
+}
+
+/**
  * The live loop, called every few seconds while the chat page is open.
  * in: id (open chat, optional), after (last message id the browser has), typing (1 while I'm typing), list (my newest known activity id).
  * out: new messages, ids deleted since, who's typing, how far others have read, my chat list when something changed,

@@ -24,6 +24,18 @@
     return fmtDate ? fmtDate(k) : k;
   };
   const listTime = (d) => (dayLabel(d) === 'Today' ? timeOf(d) : dayLabel(d));
+  const whenAt = (d) => `${dayLabel(d)}, ${timeOf(d)}`;
+  const msOf = (d) => new Date(String(d).replace(' ', 'T')).getTime();
+  /** How long after a message was sent someone read it. */
+  const readLater = (sent, read) => {
+    const min = Math.round((msOf(read) - msOf(sent)) / 60000);
+    if (min < 1) return 'within a minute';
+    if (min < 60) return `${min} min later`;
+    const h = Math.round(min / 60);
+    if (h < 24) return `${h} hr${h > 1 ? 's' : ''} later`;
+    const d = Math.round(h / 24);
+    return `${d} day${d > 1 ? 's' : ''} later`;
+  };
   const URL_RE = /(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])/g;
   /* WhatsApp-style *bold* and _italic_. The marks must hug the words ("* not this *"), sit on one line, and not be
      inside a word (so snake_case_names and 2*3*4 stay as typed). */
@@ -59,6 +71,7 @@
         <aside class="chat-side">
           <div class="chat-side-head">
             <h2 style="flex:1">Chat</h2>
+            ${isManagement() ? '<button class="icon-btn" id="ch-log" title="Read log: when each person read group messages" aria-label="Read log"><i class="ti ti-eye-check"></i></button>' : ''}
             <button class="icon-btn" id="ch-sound"></button>
             <button class="btn primary sm" id="ch-new"><i class="ti ti-message-plus"></i>New</button>
           </div>
@@ -71,6 +84,7 @@
         </section>
       </div>`;
     $('#ch-new', ctx.el).addEventListener('click', newChat);
+    $('#ch-log', ctx.el)?.addEventListener('click', () => readLog());
     $('#ch-filter', ctx.el).addEventListener('input', (e) => { state.filter = e.target.value.trim().toLowerCase(); renderList(); });
     const snd = $('#ch-sound', ctx.el);
     const drawSound = () => {
@@ -816,21 +830,9 @@
 
   /** Message info for a group message: who has read it and when, and who hasn't yet. Kept up to date while it's open. */
   async function messageInfo(id) {
-    if (!state.open) return;
+    if (!alive()) return;
     const el = App.drawer('Message info', App.loading());
     const body = $('.drawer-body', el) || el;
-    const when = (d) => `${dayLabel(d)}, ${timeOf(d)}`;
-    const ms = (d) => new Date(String(d).replace(' ', 'T')).getTime();
-    /** How long after it was sent someone read it. */
-    const later = (sent, read) => {
-      const min = Math.round((ms(read) - ms(sent)) / 60000);
-      if (min < 1) return 'within a minute';
-      if (min < 60) return `${min} min later`;
-      const h = Math.round(min / 60);
-      if (h < 24) return `${h} hr${h > 1 ? 's' : ''} later`;
-      const d = Math.round(h / 24);
-      return `${d} day${d > 1 ? 's' : ''} later`;
-    };
     const person = (u, right) => `<div class="chat-person">
         ${avatar(u.name, u.online, 'sm')}
         <div class="main-col"><div class="t">${esc(u.name)}${u.member ? '' : ' <span class="faint small">(left the group)</span>'}</div>
@@ -841,11 +843,11 @@
       body.innerHTML = `<div class="chat-info">
         <div class="chat-info-msg">
           ${m.deleted ? '<div class="faint" style="font-style:italic"><i class="ti ti-ban"></i> Message deleted</div>' : `<div class="chat-text">${richText(m.preview)}</div>`}
-          <div class="faint small" style="margin-top:6px">Sent by ${m.user_id === App.user.id ? 'you' : esc(m.user_name)} · ${esc(when(m.created_at))}</div>
+          <div class="faint small" style="margin-top:6px">Sent by ${m.user_id === App.user.id ? 'you' : esc(m.user_name)} · ${esc(whenAt(m.created_at))}</div>
         </div>
         <div class="sec-title"><i class="ti ti-checks"></i> Read by ${r.read.length}</div>
         ${r.read.length ? `<div class="chat-people">${r.read.map((u) => person(u, `<div class="chat-read-at">${u.read_at
-          ? `${esc(when(u.read_at))}<span class="faint">${esc(later(m.created_at, u.read_at))}</span>` : '<span class="faint">Time not recorded</span>'}</div>`)).join('')}</div>`
+          ? `${esc(whenAt(u.read_at))}<span class="faint">${esc(readLater(m.created_at, u.read_at))}</span>` : '<span class="faint">Time not recorded</span>'}</div>`)).join('')}</div>`
           : '<p class="faint small">Nobody has read it yet.</p>'}
         ${r.unread.length ? `<div class="sec-title"><i class="ti ti-check"></i> Not read yet · ${r.unread.length}</div>
           <div class="chat-people">${r.unread.map((u) => person(u, u.online ? '<div class="chat-read-at" style="color:var(--in)">Online</div>' : '')).join('')}</div>`
@@ -861,6 +863,94 @@
     state.info = { el, load };
   }
 
+  /** Read log (management): pick a person and see each group message with when they read it, or that they haven't yet.
+      Covers the groups you're in; chatId narrows it to one. Tap a message for its Message info. */
+  async function readLog({ userId = 0, chatId = 0 } = {}) {
+    const el = App.drawer('Read log', App.loading());
+    const body = $('.drawer-body', el) || el;
+    const f = { userId, chatId, show: '' };
+    let items = [];
+    let seq = 0;
+    let lists;
+    try { lists = await api('chat_read_log', { query: { lists: 1 } }); } catch (e) { if (document.body.contains(el)) App.closeTop(); App.fail(e); return; }
+    if (!document.body.contains(el)) return;
+    const opt = (v, label, on) => `<option value="${v}" ${on ? 'selected' : ''}>${esc(label)}</option>`;
+    body.innerHTML = `<div class="chat-log">
+      <div class="chat-log-filters">
+        <select id="rl-user" aria-label="Person">${opt('', 'Pick a person', !f.userId)}${lists.people.map((u) => opt(u.id, u.name + (u.active ? '' : ' (deactivated)'), u.id === f.userId)).join('')}</select>
+        <select id="rl-chat" aria-label="Group">${opt('', 'All my groups', !f.chatId)}${lists.groups.map((g) => opt(g.id, g.name, g.id === f.chatId)).join('')}</select>
+      </div>
+      <div class="seg" id="rl-show"><button class="on" data-s="">All messages</button><button data-s="unread">Not read yet</button></div>
+      <div id="rl-out"></div>
+    </div>`;
+    const out = $('#rl-out', body);
+
+    const rowHtml = (m) => `<button type="button" class="chat-log-row" data-info="${m.id}">
+        <div class="main-col">
+          <div class="faint small chat-log-meta">${f.chatId ? '' : `<b>${esc(m.chat_name)}</b> · `}${esc(m.user_name)} · ${esc(timeOf(m.created_at))}</div>
+          <div class="chat-log-text">${esc(plainMarks(m.preview)) || '<i class="faint">No text</i>'}</div>
+        </div>
+        <div class="chat-read-at">${!m.read ? '<span class="chat-log-unread">Not read yet</span>'
+          : m.read_at ? `${esc(whenAt(m.read_at))}<span class="faint">${esc(readLater(m.created_at, m.read_at))}</span>`
+          : `<i class="ti ti-checks" style="color:var(--in)"></i> Read<span class="faint">Time not recorded</span>`}</div>
+      </button>`;
+
+    const draw = (r) => {
+      const p = r.person;
+      const s = r.summary;
+      let prevDay = '';
+      const list = items.map((m) => {
+        const day = dayKey(m.created_at);
+        const head = day !== prevDay ? `<div class="chat-log-day">${esc(dayLabel(m.created_at))}</div>` : '';
+        prevDay = day;
+        return head + rowHtml(m);
+      }).join('');
+      out.innerHTML = `
+        <div class="chat-log-sum">
+          <div class="chat-person" style="padding:0">${avatar(p.name, p.online, 'sm')}
+            <div class="main-col"><div class="t">${esc(p.name)}</div><div class="s faint small">${esc(roleLabel(p.role))}${p.job_title ? ' · ' + esc(p.job_title) : ''}${p.online ? ' · <span style="color:var(--in)">Online</span>' : ''}</div></div></div>
+          <div class="chat-log-stats">
+            <div><b>${s.read}</b><span>Read</span></div>
+            <div class="${s.unread ? 'bad' : ''}"><b>${s.unread}</b><span>Not read yet</span></div>
+            <div><b>${s.last_read_at ? esc(App.ago(s.last_read_at)) : '—'}</b><span>${s.last_read_at ? 'Last read · ' + esc(whenAt(s.last_read_at)) : 'Last read'}</span></div>
+          </div>
+        </div>
+        ${items.length ? `<div class="chat-log-list">${list}</div>`
+          : `<p class="faint small" style="padding:14px 4px">${f.show === 'unread' && s.total ? `${esc(p.name.split(' ')[0])} has read every message here.` : 'No group messages here yet.'}</p>`}
+        ${r.more ? '<button class="btn" id="rl-more" style="margin-top:10px;width:100%"><i class="ti ti-chevron-down"></i>Older messages</button>' : ''}`;
+      $('#rl-more', out)?.addEventListener('click', (e) => App.busy(e.currentTarget, () => load(true)).catch(App.fail));
+    };
+
+    const load = async (older = false) => {
+      if (!f.userId) {
+        items = [];
+        out.innerHTML = `<p class="faint small" style="padding:14px 4px">Pick a person to see when they read each group message${f.chatId ? ' in this group' : ''}.</p>`;
+        return;
+      }
+      const mine = ++seq;
+      if (!older) out.innerHTML = App.loading();
+      const before = older && items.length ? items[items.length - 1].id : '';
+      const r = await api('chat_read_log', { query: { user_id: f.userId, chat_id: f.chatId || '', show: f.show, before } });
+      if (mine !== seq || !document.body.contains(el)) return;
+      items = older ? items.concat(r.items) : r.items;
+      draw(r);
+    };
+    const reload = () => load().catch((e) => { out.innerHTML = ''; App.fail(e); });
+
+    $('#rl-user', body).addEventListener('change', (e) => { f.userId = +e.target.value || 0; reload(); });
+    $('#rl-chat', body).addEventListener('change', (e) => { f.chatId = +e.target.value || 0; reload(); });
+    $$('#rl-show button', body).forEach((b) => b.addEventListener('click', () => {
+      $$('#rl-show button', body).forEach((x) => x.classList.toggle('on', x === b));
+      f.show = b.dataset.s;
+      reload();
+    }));
+    out.addEventListener('click', (e) => {
+      const row = e.target.closest('[data-info]');
+      if (row) messageInfo(+row.dataset.info);
+    });
+    reload();
+  }
+
   async function groupInfo() {
     const c = state.open;
     if (!c) return;
@@ -874,11 +964,13 @@
         ${avatar(m.name, state.online.includes(m.id), 'sm')}
         <div class="main-col"><div class="t">${esc(m.name)}${m.id === me ? ' <span class="faint small">(you)</span>' : ''}${m.id === c.created_by ? ' <span class="pill brand" style="padding:0 6px">Group admin</span>' : ''}</div>
           <div class="s faint small">${esc(roleLabel(m.role))}${m.job_title ? ' · ' + esc(m.job_title) : ''}</div></div>
+        ${isManagement() && m.id !== me ? `<button class="btn ghost sm" data-log="${m.id}" title="Read log: when ${esc(m.name.split(' ')[0])} read this group's messages" aria-label="Read log for ${esc(m.name)}"><i class="ti ti-eye-check"></i></button>` : ''}
         ${c.can_manage && m.id !== me && m.id !== c.created_by ? `<button class="btn ghost sm" data-rm="${m.id}" title="Remove from group"><i class="ti ti-user-minus"></i></button>` : ''}
       </div>`).join('')}</div>
       ${c.can_manage ? '<button class="btn" id="gi-add" style="margin-top:12px"><i class="ti ti-user-plus"></i>Add people</button>' : ''}
       ${c.created_by !== me ? '<button class="btn danger" id="gi-leave" style="margin-top:12px"><i class="ti ti-logout"></i>Leave group</button>' : ''}`;
     const refresh = async () => { App.closeTop(); await syncNow(true); await openChat(c.id); };
+    $$('[data-log]', body).forEach((b) => b.addEventListener('click', () => readLog({ userId: +b.dataset.log, chatId: c.id })));
     $('#gi-rename', body)?.addEventListener('click', async (e) => {
       try { await App.busy(e.currentTarget, () => api('chat_group_update', { data: { id: c.id, name: $('#gi-name', body).value } })); toast('Group renamed'); refresh(); } catch (err) { App.fail(err); }
     });
