@@ -1,9 +1,10 @@
 # The Android app download: served as an app package and saved as a file, never shown in the browser.
+# "Header always set" is the form the live LiteSpeed server honours (as in the root .htaccess).
 AddType application/vnd.android.package-archive .apk
 <IfModule mod_headers.c>
     <FilesMatch "\.apk$">
-        Header set Content-Disposition "attachment; filename=\"DevTech-Staff.apk\""
+        Header always set Content-Disposition "attachment; filename=DevTech-Staff.apk"
         # Check for a newer build on each download.
-        Header set Cache-Control "no-cache"
+        Header always set Cache-Control "no-cache"
     </FilesMatch>
 </IfModule>
