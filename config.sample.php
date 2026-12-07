@@ -38,10 +38,11 @@ return [
     // In-app voice and video calls in the chat. Calls go phone to phone where the networks allow it; on mobile data
     // many can only connect through a relay (TURN). Fill in ONE of the three options below; leave the rest empty.
     'calls' => [
-        // 1. Cloudflare (has a free allowance): dash.cloudflare.com → Realtime → TURN Server → Create. Paste the
-        //    "Turn Token ID" and its "API Token" (the key secret, shown only once).
+        // 1. Cloudflare: dash.cloudflare.com → Realtime → TURN Server → create a TURN key. Paste its key ID and its
+        //    secret (shown only once; if lost, create a new key). Paid by use: $0.05 per GB Cloudflare relays, and
+        //    only calls that need the relay use it (roughly 1 MB a minute for voice, 7-8 MB a minute for video).
         'cloudflare_key_id'    => '',
-        'cloudflare_api_token' => '',
+        'cloudflare_api_token' => '', // the key's secret
         // 2. Your own coturn server set up with use-auth-secret and static-auth-secret=<the same secret as here>.
         'turn_urls'   => [],   // e.g. ['turn:turn.example.com:3478', 'turns:turn.example.com:5349']
         'turn_secret' => '',
