@@ -11,21 +11,28 @@ self.addEventListener('push', (e) => {
   // A before-due reminder stays on screen with buttons to snooze it or escalate it.
   const rem = m.rid && m.token ? { rid: m.rid, token: m.token } : null;
   e.waitUntil((async () => {
-    // A chat message while the portal is open on screen: the page pops up its own alert, so tell it to check now instead.
+    // A chat message or an incoming call while the portal is open on screen: the page pops up its own alert (or rings),
+    // so tell it to check now instead, and clear an older alert with the same tag (a ringing call that became missed).
     // Safari drops the subscription when a push shows nothing, so there it always shows the phone alert.
-    if (m.kind === 'chat' && !apple) {
+    if ((m.kind === 'chat' || m.kind === 'call') && !apple) {
       const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       const onScreen = wins.filter((w) => w.url.startsWith(self.registration.scope) && w.visibilityState === 'visible' && w.focused);
-      if (onScreen.length) { onScreen.forEach((w) => w.postMessage({ chat: m.link || 'chat' })); return; }
+      if (onScreen.length) {
+        onScreen.forEach((w) => w.postMessage(m.kind === 'call' ? { call: m.call } : { chat: m.link || 'chat' }));
+        if (m.tag) (await self.registration.getNotifications({ tag: m.tag })).forEach((n) => n.close());
+        return;
+      }
     }
+    const call = m.kind === 'call';
     await self.registration.showNotification(m.title || 'Staff portal', {
       body: m.body || '',
       icon: 'assets/logo-mark.png',
       badge: 'assets/logo-mark.png',
       tag: m.tag || undefined,
       renotify: !!m.tag,
-      requireInteraction: !!rem,
-      vibrate: m.kind === 'chat' ? [80, 60, 80] : undefined,
+      // An incoming call stays on screen until tapped (or until the "Missed call" alert replaces it).
+      requireInteraction: !!rem || call,
+      vibrate: call ? [700, 400, 700, 400, 700, 400, 700] : m.kind === 'chat' ? [80, 60, 80] : undefined,
       actions: rem ? [{ action: 'snooze', title: 'Remind in 10 min' }, { action: 'escalate', title: 'Escalate' }] : [],
       data: { link: m.link || '', rem },
     });

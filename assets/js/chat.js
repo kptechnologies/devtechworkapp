@@ -136,6 +136,7 @@
       App.badges.chat = r.badge;
       setChatBadge(r.badge);
       chatAlert(r.alert);
+      if ('call' in r) App.callIncoming?.(r.call);
       if (r.items) { state.chats = r.items; state.lastListAt = Date.now(); renderList(); }
       state.version = r.version;
       if (o && state.open === o && r.messages) {
@@ -313,6 +314,10 @@
         <button class="icon-btn chat-back" id="ch-back" aria-label="Back to chats"><i class="ti ti-arrow-left"></i></button>
         ${c.kind === 'group' ? groupAv('sm') : avatar(c.title, false, 'sm')}
         <div class="main-col" style="min-width:0"><div class="t" style="font-weight:600">${esc(c.title)}</div><div class="s faint small" id="ch-status"></div></div>
+        ${c.kind === 'direct' && c.can_send && App.canCall?.() ? `
+          <button class="icon-btn" id="ch-video" aria-label="Video call ${esc(c.title)}" title="Video call in the app"><i class="ti ti-video"></i></button>
+          <button class="icon-btn" id="ch-voice" aria-label="Voice call ${esc(c.title)}" title="Voice call in the app"><i class="ti ti-phone"></i></button>` : ''}
+        ${c.other?.phone ? `<a class="icon-btn" id="ch-call" href="tel:${esc(c.other.phone.replace(/[^\d+]/g, ''))}" aria-label="Call ${esc(c.title)}'s phone number" title="Call ${esc(c.title)}'s phone on ${esc(c.other.phone)} (uses airtime)"><i class="ti ti-device-mobile"></i></a>` : ''}
         ${c.kind === 'group' ? '<button class="icon-btn" id="ch-info" aria-label="Group details" title="Group details"><i class="ti ti-info-circle"></i></button>' : ''}
       </header>
       <div class="chat-msgs" id="ch-msgs"></div>
@@ -340,6 +345,8 @@
         : '<div class="chat-compose faint small" style="text-align:center;padding:14px">This person\'s account is deactivated, so you can\'t message them.</div>'}`;
     $('#ch-back', main).addEventListener('click', () => { history.replaceState(null, '', '#/chat'); closeChat(); });
     $('#ch-info', main)?.addEventListener('click', groupInfo);
+    $('#ch-voice', main)?.addEventListener('click', () => App.startCall({ id: c.id, title: c.title }, false));
+    $('#ch-video', main)?.addEventListener('click', () => App.startCall({ id: c.id, title: c.title }, true));
     const msgs = $('#ch-msgs', main);
     msgs.addEventListener('scroll', () => { if (msgs.scrollTop < 60 && state.more && !state.loadingOlder) loadOlder(); });
     msgs.addEventListener('click', onMessageClick);
@@ -1003,6 +1010,7 @@
 
   App.setChatBadge = setChatBadge;
   App.chatAlert = chatAlert;
+  App.chatRefresh = () => { if (alive()) syncNow(false); };
   App.route('chat', chatView, { title: 'Chat' });
   App.route('chat/:id', chatView, { title: 'Chat', nav: 'chat' });
 })();
