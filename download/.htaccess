@@ -1,0 +1,9 @@
+# The Android app download: served as an app package and saved as a file, never shown in the browser.
+AddType application/vnd.android.package-archive .apk
+<IfModule mod_headers.c>
+    <FilesMatch "\.apk$">
+        Header set Content-Disposition "attachment; filename=\"DevTech-Staff.apk\""
+        # Check for a newer build on each download.
+        Header set Cache-Control "no-cache"
+    </FilesMatch>
+</IfModule>

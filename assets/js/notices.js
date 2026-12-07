@@ -170,9 +170,16 @@
     await sub.unsubscribe();
   };
 
-  /** A one-time nudge on the home page to turn alerts on for this phone. */
+  /** A one-time nudge on the home page: get the Android app (Android browsers), otherwise turn alerts on for this phone. */
   App.renderPushPrompt = async (el) => {
     if (!el) return;
+    if (App.offerAndroidApp && App.store.get('dt-app-nudge') !== 'no') {
+      el.innerHTML = `<div class="banner" style="background:var(--brand-soft);color:var(--brand-text);flex-wrap:wrap"><i class="ti ti-brand-android"></i>
+        <span style="flex:1 1 200px">Get the DevTech app on this phone: quicker to open, with alerts for notices, jobs and chat.</span>
+        <a class="btn sm primary" href="download/">Get the app</a><button class="btn sm ghost" data-app="no" aria-label="Not now" style="margin-left:0">Not now</button></div>`;
+      $('[data-app="no"]', el).addEventListener('click', () => { App.store.set('dt-app-nudge', 'no'); App.renderPushPrompt(el); });
+      return;
+    }
     const state = await App.pushState();
     if (App.store.get('dt-push-nudge') === 'no' || !['off', 'install'].includes(state)) { el.innerHTML = ''; return; }
     el.innerHTML = `<div class="banner" style="background:var(--brand-soft);color:var(--brand-text)"><i class="ti ti-device-mobile-message"></i>
@@ -200,6 +207,10 @@
       <div class="li" style="padding:0 0 12px;border:0"><div class="li-icon tone-${state === 'on' ? 'in' : 'brand'}"><i class="ti ti-device-mobile-message"></i></div>
         <div class="main-col"><div class="t">Phone alerts</div><div class="s">${esc(pushText)}</div></div>
         <div class="actions">${state === 'on' ? '<button class="btn sm" data-a="test">Test</button><button class="btn sm ghost" data-a="off">Turn off</button>' : state === 'off' ? '<button class="btn sm primary" data-a="on">Turn on</button>' : ''}</div></div>
+      ${!App.inApp && !ios ? `<div class="li" style="padding:12px 0${g.ready ? '' : ' 0'};border:0;border-top:1px solid var(--border)"><div class="li-icon tone-brand"><i class="ti ti-brand-android"></i></div>
+        <div class="main-col"><div class="t">Android app</div><div class="s">${App.offerAndroidApp ? 'Install the DevTech app on this phone: quicker to open, with alerts for notices, jobs and chat.'
+          : `Staff install it on Android phones from ${esc(location.host + location.pathname.replace(/[^/]*$/, ''))}download/`}</div></div>
+        <div class="actions"><a class="btn sm${App.offerAndroidApp ? ' primary' : ''}" href="download/">${App.offerAndroidApp ? 'Get the app' : 'Open'}</a></div></div>` : ''}
       ${g.ready ? `<div class="li" style="padding:12px 0 0;border:0;border-top:1px solid var(--border)"><div class="li-icon tone-${g.linked && !g.broken ? 'in' : 'info'}"><i class="ti ti-checklist"></i></div>
         <div class="main-col"><div class="t">Google Tasks</div><div class="s">${g.linked ? (g.broken ? 'The link stopped working. Link it again.' : `Linked to ${esc(g.email || 'your Google account')}. Notices and new jobs are added to your task list.`)
           : 'Add notices and new jobs to Google Tasks, which reminds you on your phone on the due date.'}</div></div>

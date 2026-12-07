@@ -84,7 +84,14 @@
   const catIcon = (c) => (CAT_ICONS.find(([re]) => re.test(c || '')) || [0, 'receipt'])[1];
   const txnTone = (t) => (t.kind === 'credit' ? 'tone-in' : t.kind === 'adjust' ? 'tone-info' : t.status === 'rejected' ? 'tone-bad' : 'tone-out');
 
-  Object.assign(App, { $, $$, esc, money, moneyShort, fmtDate, fmtDateTime, ago, initials, isAdmin, isSubAdmin, isManagement, canApproveTime, canReviewMoney, canManageAccounts, canIssueQueries, roleLabel, ROLE_LABELS, addDays, iso8601, parseDate, debounce, store, statusPill, catIcon, txnTone, STATUS });
+  // Running inside the DevTech Android app (it opens the portal with an android-app:// referrer) or the portal added to the home screen.
+  try { if (document.referrer.startsWith('android-app://')) sessionStorage.setItem('dt-in-app', '1'); } catch { /* storage unavailable */ }
+  const inApp = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true
+    || (() => { try { return sessionStorage.getItem('dt-in-app') === '1'; } catch { return false; } })();
+  /** An Android phone using the portal in a browser tab: worth offering the app download (download/). */
+  const offerAndroidApp = /Android/i.test(navigator.userAgent) && !inApp;
+
+  Object.assign(App, { $, $$, esc, money, moneyShort, fmtDate, fmtDateTime, ago, initials, isAdmin, isSubAdmin, isManagement, canApproveTime, canReviewMoney, canManageAccounts, canIssueQueries, roleLabel, ROLE_LABELS, addDays, iso8601, parseDate, debounce, store, statusPill, catIcon, txnTone, STATUS, inApp, offerAndroidApp });
 
   /* ---------------------------------------------------------------- API */
   // The web host's firewall (ModSecurity) blocks URLs whose values look like shell commands. For example
@@ -494,6 +501,7 @@
           <div class="err small bad hide" id="lg-err" style="margin-bottom:10px"></div>
           <button class="btn primary block" type="submit" style="height:44px">Sign in</button>
           <p class="faint small" style="margin-top:14px">Forgot your password? Ask your admin to reset it.</p>
+          ${App.offerAndroidApp ? '<a class="btn block" href="download/" style="margin-top:18px;height:44px"><i class="ti ti-brand-android"></i>Get the Android app</a>' : ''}
         </form></div>
       </div>`;
     $('#login-form').addEventListener('submit', async (e) => {
