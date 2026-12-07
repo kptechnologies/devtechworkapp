@@ -9,7 +9,7 @@
 
   const state = {
     ctx: null, chats: [], version: -1, open: null, members: [], messages: [], more: false,
-    reads: {}, online: [], typing: [], timer: null, typedAt: 0, files: [], filter: '', syncing: false, lastListAt: 0, rec: null,
+    reads: {}, online: [], typing: [], timer: null, typedAt: 0, files: [], filter: '', syncing: false, lastListAt: 0, rec: null, info: null,
   };
 
   const timeOf = (d) => new Date(String(d).replace(' ', 'T')).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -139,6 +139,8 @@
         if (fresh.length) state.messages.push(...fresh);
         if (changed || readsChanged) renderMessages(fresh.length > 0);
         if (typingChanged || onlineChanged) renderStatus();
+        if (state.info && !document.body.contains(state.info.el)) state.info = null;
+        if (readsChanged && state.info) state.info.load().catch(() => {});
       }
     } catch (e) {
       if (e.status === 404 && state.open) { toast('You are no longer in this chat.', true); closeChat(); }
@@ -370,15 +372,31 @@
     }
   }
 
+  /** Who sent a group message, and management, can see who has read it and when (Message info). */
+  const canTrack = (m) => state.open?.kind === 'group' && m.id > 0 && !m.deleted && (m.user_id === App.user.id || isManagement());
+
+  /** How many of the group, not counting whoever sent it, have read a message so far. */
+  function readCount(m) {
+    const others = state.members.filter((x) => x.id !== m.user_id);
+    return { n: others.filter((x) => (state.reads[x.id] || 0) >= m.id).length, of: others.length };
+  }
+
+  /** Ticks (on my messages) or an eye (management, on others'), with "read by n of the group"; a tap opens Message info. */
+  function readsBtn(m, icon) {
+    const { n, of } = readCount(m);
+    const label = `Read by ${n} of ${of}. Tap to see who and when.`;
+    return `<button type="button" class="chat-reads" data-reads="${m.id}" title="${label}" aria-label="${label}">${icon}${of ? `<span>${n}/${of}</span>` : ''}</button>`;
+  }
+
   function seenLabel(m) {
     if (m.id <= 0) return '<i class="ti ti-clock" title="Sending"></i>';
-    const others = state.members.filter((x) => x.id !== App.user.id);
-    const seen = others.filter((x) => (state.reads[x.id] || 0) >= m.id);
     if (state.open.kind === 'direct') {
-      return seen.length ? '<i class="ti ti-checks chat-seen" title="Seen"></i>' : '<i class="ti ti-check" title="Sent"></i>';
+      const seen = state.members.some((x) => x.id !== App.user.id && (state.reads[x.id] || 0) >= m.id);
+      return seen ? '<i class="ti ti-checks chat-seen" title="Seen"></i>' : '<i class="ti ti-check" title="Sent"></i>';
     }
-    if (!seen.length) return '<i class="ti ti-check" title="Sent"></i>';
-    return `<i class="ti ti-checks chat-seen" title="Seen by ${esc(seen.map((x) => x.name).join(', '))}"></i>`;
+    // One tick: nobody has read it yet. Two: some have. Coloured: everyone has.
+    const { n, of } = readCount(m);
+    return readsBtn(m, !n ? '<i class="ti ti-check"></i>' : `<i class="ti ti-checks ${n >= of ? 'chat-seen' : ''}"></i>`);
   }
 
   /** A compact player for voice messages and audio files. data-fid lets a playing one survive the thread being redrawn. */
@@ -435,7 +453,7 @@
           ${showName ? `<div class="chat-name">${esc(m.user_name)}</div>` : ''}
           ${m.deleted ? '<div class="faint" style="font-style:italic"><i class="ti ti-ban" style="font-size:14px"></i> Message deleted</div>'
             : `${(m.files || []).length ? `<div class="chat-attach">${m.files.map(fileHtml).join('')}</div>` : ''}${m.body ? `<div class="chat-text">${richText(m.body)}</div>` : ''}`}
-          <div class="chat-meta">${esc(timeOf(m.created_at))}${mine && !m.deleted ? ' ' + seenLabel(m) : ''}${m.failed ? ' <span class="bad">Not sent · tap to retry</span>' : ''}</div>
+          <div class="chat-meta">${esc(timeOf(m.created_at))}${mine && !m.deleted ? ' ' + seenLabel(m) : canTrack(m) ? ' ' + readsBtn(m, '<i class="ti ti-eye"></i>') : ''}${m.failed ? ' <span class="bad">Not sent · tap to retry</span>' : ''}</div>
         </div>
         ${canDelete ? `<button class="chat-del" data-del="${m.id}" title="Delete message" aria-label="Delete message"><i class="ti ti-trash"></i></button>` : ''}
       </div>`;
@@ -488,6 +506,8 @@
     }
     const img = e.target.closest('[data-full]');
     if (img && App.lightbox) { e.preventDefault(); App.lightbox(img.dataset.full); return; }
+    const reads = e.target.closest('[data-reads]');
+    if (reads) { messageInfo(+reads.dataset.reads); return; }
     const del = e.target.closest('[data-del]');
     if (del) {
       const id = +del.dataset.del;
@@ -792,6 +812,53 @@
     history.replaceState(null, '', '#/chat/' + id);
     await syncNow(true);
     await openChat(id);
+  }
+
+  /** Message info for a group message: who has read it and when, and who hasn't yet. Kept up to date while it's open. */
+  async function messageInfo(id) {
+    if (!state.open) return;
+    const el = App.drawer('Message info', App.loading());
+    const body = $('.drawer-body', el) || el;
+    const when = (d) => `${dayLabel(d)}, ${timeOf(d)}`;
+    const ms = (d) => new Date(String(d).replace(' ', 'T')).getTime();
+    /** How long after it was sent someone read it. */
+    const later = (sent, read) => {
+      const min = Math.round((ms(read) - ms(sent)) / 60000);
+      if (min < 1) return 'within a minute';
+      if (min < 60) return `${min} min later`;
+      const h = Math.round(min / 60);
+      if (h < 24) return `${h} hr${h > 1 ? 's' : ''} later`;
+      const d = Math.round(h / 24);
+      return `${d} day${d > 1 ? 's' : ''} later`;
+    };
+    const person = (u, right) => `<div class="chat-person">
+        ${avatar(u.name, u.online, 'sm')}
+        <div class="main-col"><div class="t">${esc(u.name)}${u.member ? '' : ' <span class="faint small">(left the group)</span>'}</div>
+          <div class="s faint small">${esc(roleLabel(u.role))}${u.job_title ? ' · ' + esc(u.job_title) : ''}</div></div>
+        ${right}</div>`;
+    const draw = (r) => {
+      const m = r.message;
+      body.innerHTML = `<div class="chat-info">
+        <div class="chat-info-msg">
+          ${m.deleted ? '<div class="faint" style="font-style:italic"><i class="ti ti-ban"></i> Message deleted</div>' : `<div class="chat-text">${richText(m.preview)}</div>`}
+          <div class="faint small" style="margin-top:6px">Sent by ${m.user_id === App.user.id ? 'you' : esc(m.user_name)} · ${esc(when(m.created_at))}</div>
+        </div>
+        <div class="sec-title"><i class="ti ti-checks"></i> Read by ${r.read.length}</div>
+        ${r.read.length ? `<div class="chat-people">${r.read.map((u) => person(u, `<div class="chat-read-at">${u.read_at
+          ? `${esc(when(u.read_at))}<span class="faint">${esc(later(m.created_at, u.read_at))}</span>` : '<span class="faint">Time not recorded</span>'}</div>`)).join('')}</div>`
+          : '<p class="faint small">Nobody has read it yet.</p>'}
+        ${r.unread.length ? `<div class="sec-title"><i class="ti ti-check"></i> Not read yet · ${r.unread.length}</div>
+          <div class="chat-people">${r.unread.map((u) => person(u, u.online ? '<div class="chat-read-at" style="color:var(--in)">Online</div>' : '')).join('')}</div>`
+          : r.read.length ? '<p class="faint small" style="margin-top:12px"><i class="ti ti-circle-check" style="color:var(--in)"></i> Everyone in the group has read it.</p>' : ''}
+      </div>`;
+    };
+    const load = async () => {
+      const r = await api('chat_message_reads', { query: { id } });
+      if (document.body.contains(el)) draw(r);
+    };
+    try { await load(); } catch (e) { if (document.body.contains(el)) App.closeTop(); App.fail(e); return; }
+    // The live loop reloads it when someone else reads the chat.
+    state.info = { el, load };
   }
 
   async function groupInfo() {

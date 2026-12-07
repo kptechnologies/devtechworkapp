@@ -140,6 +140,19 @@ function chat_touch_seen(array $me): void
     q('UPDATE users SET last_seen_at = NOW() WHERE id = ?', [$me['id']]);
 }
 
+/**
+ * In a group, note the time my read pointer moved from where chat_load found it up to $upto, so Message info can say
+ * when I read each message. Call it next to the UPDATE that moves chat_members.last_read_id.
+ */
+function chat_log_read(array $c, array $me, int $upto): void
+{
+    $from = (int)$c['last_read_id'];
+    if ($c['kind'] !== 'group' || $upto <= $from) {
+        return;
+    }
+    q('INSERT INTO chat_reads (chat_id, user_id, from_id, upto_id, read_at) VALUES (?, ?, ?, ?, NOW())', [$c['id'], $me['id'], $from, $upto]);
+}
+
 /* ------------------------------------------------------------------ actions */
 
 /** My chats, newest activity first, with a preview of the last message and my unread count. */
@@ -327,6 +340,7 @@ function act_chat_get(array $in, array $me): void
     if (!$before) {
         q('UPDATE chat_members SET last_read_id = GREATEST(last_read_id, ?), seen_at = NOW() WHERE chat_id = ? AND user_id = ?',
             [(int)$c['last_message_id'], $c['id'], $me['id']]);
+        chat_log_read($c, $me, (int)$c['last_message_id']);
     }
     $other = $c['kind'] === 'direct' ? current(array_filter($members, fn($m) => $m['id'] !== $me['id'])) ?: null : null;
     json_out(['ok' => true, 'chat' => [
@@ -364,6 +378,7 @@ function act_chat_send(array $in, array $me): void
     }
     q('UPDATE chats SET last_message_id = ? WHERE id = ?', [$id, $c['id']]);
     q('UPDATE chat_members SET last_read_id = ?, seen_at = NOW(), typing_at = NULL WHERE chat_id = ? AND user_id = ?', [$id, $c['id'], $me['id']]);
+    chat_log_read($c, $me, $id);
     db()->commit();
     // Phone alert for members who don't have this chat open right now (the tag replaces their previous alert from it).
     $away = array_map('intval', q('SELECT user_id FROM chat_members WHERE chat_id = ? AND user_id <> ?
@@ -397,6 +412,61 @@ function act_chat_message_delete(array $in, array $me): void
 }
 
 /**
+ * Message info for a group message: who has read it and when, and who hasn't yet.
+ * Open to the person who sent it, and to management, who can follow up on any group message.
+ * read_at is null for someone who read it before read times were kept (v38).
+ */
+function act_chat_message_reads(array $in, array $me): void
+{
+    $m = q('SELECT x.id, x.chat_id, x.user_id, x.body, x.deleted_at, x.created_at, u.name AS user_name, ' . chat_first_file_sql('x.id') . ' AS file
+        FROM chat_messages x JOIN users u ON u.id = x.user_id WHERE x.id = ?', [(int)($in['id'] ?? 0)])->fetch();
+    if (!$m) {
+        fail('Message not found.', 404);
+    }
+    $c = chat_load((int)$m['chat_id'], $me);
+    if ($c['kind'] !== 'group') {
+        fail('Read details are kept for group messages.');
+    }
+    $id = (int)$m['id'];
+    $sender = (int)$m['user_id'];
+    if ($sender !== $me['id'] && !is_management($me)) {
+        fail('Only the person who sent this message, or management, can see who has read it.', 403);
+    }
+    // The first time each person's read pointer moved past this message.
+    $at = [];
+    foreach (q('SELECT r.user_id, MIN(r.read_at) AS read_at, u.name, u.role, u.job_title FROM chat_reads r JOIN users u ON u.id = r.user_id
+        WHERE r.chat_id = ? AND r.from_id < ? AND r.upto_id >= ? AND r.user_id <> ? GROUP BY r.user_id, u.name, u.role, u.job_title',
+        [$c['id'], $id, $id, $sender])->fetchAll() as $r) {
+        $at[(int)$r['user_id']] = $r;
+    }
+    $read = [];
+    $unread = [];
+    foreach (chat_members_info($c['id']) as $u) {
+        if ($u['id'] === $sender) {
+            continue;
+        }
+        $row = ['id' => $u['id'], 'name' => $u['name'], 'role' => $u['role'], 'job_title' => $u['job_title'], 'online' => $u['online'], 'member' => true];
+        if ($u['last_read_id'] >= $id || isset($at[$u['id']])) {
+            $read[] = $row + ['read_at' => $at[$u['id']]['read_at'] ?? null];
+        } else {
+            $unread[] = $row;
+        }
+        unset($at[$u['id']]);
+    }
+    // People who read it and have since left the group.
+    foreach ($at as $uid => $r) {
+        $read[] = ['id' => $uid, 'name' => $r['name'], 'role' => $r['role'], 'job_title' => $r['job_title'], 'online' => false, 'member' => false, 'read_at' => $r['read_at']];
+    }
+    // Earliest reader first; reads with no recorded time last.
+    usort($read, fn($a, $b) => [$a['read_at'] === null, $a['read_at']] <=> [$b['read_at'] === null, $b['read_at']]);
+    $deleted = $m['deleted_at'] !== null;
+    json_out(['ok' => true, 'message' => [
+        'id' => $id, 'user_id' => $sender, 'user_name' => $m['user_name'], 'created_at' => $m['created_at'], 'deleted' => $deleted,
+        'preview' => $deleted ? '' : mb_substr(chat_preview_text((string)$m['body'], $m['file']), 0, 600),
+    ], 'read' => $read, 'unread' => $unread]);
+}
+
+/**
  * The live loop, called every few seconds while the chat page is open.
  * in: id (open chat, optional), after (last message id the browser has), typing (1 while I'm typing), list (my newest known activity id).
  * out: new messages, ids deleted since, who's typing, how far others have read, my chat list when something changed,
@@ -419,6 +489,7 @@ function act_chat_sync(array $in, array $me): void
             AND deleted_at > NOW() - INTERVAL 2 MINUTE', [$c['id']])->fetchAll(PDO::FETCH_COLUMN));
         q('UPDATE chat_members SET last_read_id = GREATEST(last_read_id, ?), seen_at = NOW(), typing_at = ? WHERE chat_id = ? AND user_id = ?',
             [(int)$c['last_message_id'], !empty($in['typing']) ? date('Y-m-d H:i:s') : null, $c['id'], $me['id']]);
+        chat_log_read($c, $me, (int)$c['last_message_id']);
         $out['typing'] = q('SELECT u.name FROM chat_members m JOIN users u ON u.id = m.user_id WHERE m.chat_id = ? AND m.user_id <> ?
             AND m.typing_at > NOW() - INTERVAL 6 SECOND ORDER BY u.name', [$c['id'], $me['id']])->fetchAll(PDO::FETCH_COLUMN);
         $out['reads'] = [];
