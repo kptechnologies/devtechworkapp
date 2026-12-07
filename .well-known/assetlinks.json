@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "ng.devtech.staff",
+      "sha256_cert_fingerprints": [
+        "B9:CA:0D:B0:94:26:E9:2D:46:1F:AE:A2:4F:91:8A:81:C4:8F:2D:C9:A4:0B:4B:BB:78:61:B3:CB:69:24:A2:AE"
+      ]
+    }
+  }
+]
