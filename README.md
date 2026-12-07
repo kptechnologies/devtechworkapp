@@ -66,15 +66,17 @@ Balances refresh on every open screen about every 10 seconds, so staff see money
 
 ## Chat
 
-**Chat** (in the menu, and the speech-bubble button at the top of every page) is live messaging inside the portal.
+**Chat** is live messaging inside the portal. On a phone it's the big round button in the middle of the bottom menu (Profile is the avatar at the top right). On a computer it's in the menu and the speech-bubble button at the top of every page.
 
 - **Direct messages**: anyone can message any active person. Press **New** and pick them.
 - **Group chats**: admins, managers, sub admins and supervisors can make a group (**New → New group**). The person who made it, or an admin, can rename it, add people and remove people from the **ⓘ** button. Other members can leave.
-- Messages can carry photos, PDFs and Word or Excel files. Paste a screenshot straight into the message box.
+- The **+** button sends **Photos** (from the gallery), a **Camera** shot (phones), **Audio** files (MP3, M4A, OGG, WAV) or a **Document** (PDF, Word, Excel). Paste a screenshot straight into the message box. Photos are made smaller before they upload.
+- **Voice messages**: with nothing typed, the send button is a microphone. Tap it, speak, then tap send (or the bin to throw it away). Up to 5 minutes. Recording needs the portal on HTTPS.
+- Audio files and voice messages can take up to the video size limit (`upload_max_video_mb`); other files the normal limit (`upload_max_mb`).
 - It shows who's **online**, when someone is **typing**, and ticks for **sent** (✓) and **seen** (✓✓). In a group, hold the pointer over ✓✓ to see who has read it.
 - Anyone can delete their own messages. Admins can delete any message.
-- The menu badge counts chats with unread messages. People who have phone alerts turned on get one for each new message, unless they have that chat open.
-- New messages arrive within about 3 seconds while the chat page is open. Like the rest of the portal, it works by checking the server regularly, so it needs no extra setup on cPanel.
+- **Alerts**: a new message pops up at the top of whatever page you're on, with a chime (turn sounds off with the speaker button on the chat page). The bottom-menu button, the tab title and the installed app's icon show how many chats are unread. With phone alerts on (the chat page offers to turn them on), you get a phone alert for each new message when the portal isn't open on screen.
+- New messages arrive within about 3 seconds while the chat page is open, and within one check-in (10 seconds by default) elsewhere. Like the rest of the portal, it works by checking the server regularly, so it needs no extra setup on cPanel.
 - Chat files can only be opened by the people in that chat.
 
 ## Two-hour edit lock

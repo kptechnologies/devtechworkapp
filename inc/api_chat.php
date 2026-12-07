@@ -41,6 +41,50 @@ function chat_badge(array $me): int
         [$me['id'], $me['id']])->fetchColumn();
 }
 
+/** What a message shows in the chat list, alerts and phone notifications: its text, or the kind of its first file. */
+function chat_preview_text(string $body, ?string $file): string
+{
+    if ($body !== '') {
+        return $body;
+    }
+    if (!$file) {
+        return '';
+    }
+    [$mime, $name] = array_pad(explode('|', $file, 2), 2, '');
+    return match (true) {
+        str_starts_with($mime, 'image/') => '📷 Photo',
+        str_starts_with($mime, 'audio/') => str_starts_with($name, 'voice-note') ? '🎤 Voice message' : '🎵 ' . $name,
+        default => '📎 ' . $name,
+    };
+}
+
+/** SQL for "mime|name" of a message's first file; $col is the message id column. */
+function chat_first_file_sql(string $col): string
+{
+    return "(SELECT CONCAT(a.mime, '|', a.original_name) FROM attachments a WHERE a.owner_type = 'chatmsg' AND a.owner_id = $col ORDER BY a.id LIMIT 1)";
+}
+
+/**
+ * The newest message waiting for me (from someone else), or null. The browser pops up an alert and plays a sound
+ * when this changes, wherever the person is in the portal.
+ */
+function chat_alert(array $me): ?array
+{
+    $r = q('SELECT x.id, x.chat_id, x.body, u.name AS user_name, c.kind, c.name AS chat_name, ' . chat_first_file_sql('x.id') . ' AS file
+        FROM chat_members m JOIN chats c ON c.id = m.chat_id
+        JOIN chat_messages x ON x.chat_id = m.chat_id AND x.id > m.last_read_id AND x.user_id <> m.user_id AND x.deleted_at IS NULL
+        JOIN users u ON u.id = x.user_id
+        WHERE m.user_id = ? ORDER BY x.id DESC LIMIT 1', [$me['id']])->fetch();
+    if (!$r) {
+        return null;
+    }
+    return [
+        'id' => (int)$r['id'], 'chat_id' => (int)$r['chat_id'], 'from' => $r['user_name'],
+        'group' => $r['kind'] === 'group' ? $r['chat_name'] : null,
+        'text' => mb_substr(chat_preview_text((string)$r['body'], $r['file']), 0, 140),
+    ];
+}
+
 /** Messages shaped for the browser, with their files. */
 function chat_shape_messages(array $rows): array
 {
@@ -109,7 +153,7 @@ function chat_list_rows(array $me): array
     $rows = q("SELECT c.id, c.kind, c.name, c.created_by, c.last_message_id, c.created_at, m.last_read_id,
         lm.body AS last_body, lm.deleted_at AS last_deleted, lm.created_at AS last_at, lm.user_id AS last_user_id, lu.name AS last_user_name,
         (SELECT COUNT(*) FROM chat_messages x WHERE x.chat_id = c.id AND x.id > m.last_read_id AND x.user_id <> ? AND x.deleted_at IS NULL) AS unread,
-        (SELECT COUNT(*) FROM attachments a WHERE a.owner_type = 'chatmsg' AND a.owner_id = lm.id) AS last_files
+        " . chat_first_file_sql('lm.id') . " AS last_file
         FROM chat_members m JOIN chats c ON c.id = m.chat_id
         LEFT JOIN chat_messages lm ON lm.id = c.last_message_id LEFT JOIN users lu ON lu.id = lm.user_id
         WHERE m.user_id = ? AND (c.kind = 'group' OR c.last_message_id > 0)
@@ -133,8 +177,7 @@ function chat_list_rows(array $me): array
     foreach ($rows as $r) {
         $id = (int)$r['id'];
         $o = $others[$id] ?? null;
-        $preview = $r['last_deleted'] !== null ? 'Message deleted'
-            : ($r['last_body'] !== null && $r['last_body'] !== '' ? $r['last_body'] : ((int)$r['last_files'] ? '📎 File' : ''));
+        $preview = $r['last_deleted'] !== null ? 'Message deleted' : chat_preview_text((string)$r['last_body'], $r['last_file']);
         $out[] = [
             'id' => $id, 'kind' => $r['kind'],
             'title' => $r['kind'] === 'direct' ? ($o['name'] ?? 'Former member') : $r['name'],
@@ -310,14 +353,14 @@ function act_chat_send(array $in, array $me): void
             }
         }
     }
-    if ($hasFiles && ($err = check_uploads('files', 0, DOC_TYPES))) {
+    if ($hasFiles && ($err = check_uploads('files', 0, CHAT_TYPES))) {
         fail($err);
     }
     db()->beginTransaction();
     q('INSERT INTO chat_messages (chat_id, user_id, body, created_at) VALUES (?, ?, ?, NOW())', [$c['id'], $me['id'], $body]);
     $id = (int)db()->lastInsertId();
     if ($hasFiles) {
-        save_uploads('chatmsg', $id, $me['id'], 'files', DOC_TYPES);
+        save_uploads('chatmsg', $id, $me['id'], 'files', CHAT_TYPES);
     }
     q('UPDATE chats SET last_message_id = ? WHERE id = ?', [$id, $c['id']]);
     q('UPDATE chat_members SET last_read_id = ?, seen_at = NOW(), typing_at = NULL WHERE chat_id = ? AND user_id = ?', [$id, $c['id'], $me['id']]);
@@ -327,8 +370,10 @@ function act_chat_send(array $in, array $me): void
         AND (seen_at IS NULL OR seen_at < NOW() - INTERVAL 15 SECOND)', [$c['id'], $me['id']])->fetchAll(PDO::FETCH_COLUMN));
     if ($away) {
         $title = $c['kind'] === 'group' ? "{$me['name']} in {$c['name']}" : $me['name'];
-        $preview = $body !== '' ? mb_substr($body, 0, 200) : '📎 Sent a file';
-        after_response(fn() => push_to_users($away, $title, $preview, 'chat/' . $c['id']));
+        $file = $hasFiles ? q('SELECT ' . chat_first_file_sql('?'), [$id])->fetchColumn() : null;
+        $preview = mb_substr(chat_preview_text($body, $file ?: null), 0, 200);
+        // kind=chat lets the service worker skip the phone alert when the portal is open on screen (the page pops up its own).
+        after_response(fn() => push_to_users($away, $title, $preview, 'chat/' . $c['id'], ['kind' => 'chat']));
     }
     $row = chat_messages_query($c['id'], 'AND x.id = ?', [$id], 'ASC', 1);
     json_out(['ok' => true, 'message' => chat_shape_messages($row)[0]]);
@@ -354,7 +399,8 @@ function act_chat_message_delete(array $in, array $me): void
 /**
  * The live loop, called every few seconds while the chat page is open.
  * in: id (open chat, optional), after (last message id the browser has), typing (1 while I'm typing), list (my newest known activity id).
- * out: new messages, ids deleted since, who's typing, how far others have read, and my chat list when something changed.
+ * out: new messages, ids deleted since, who's typing, how far others have read, my chat list when something changed,
+ * and the newest unread message (alert) for the pop-up.
  */
 function act_chat_sync(array $in, array $me): void
 {
@@ -391,5 +437,6 @@ function act_chat_sync(array $in, array $me): void
         $out['items'] = chat_list_rows($me);
     }
     $out['badge'] = chat_badge($me);
+    $out['alert'] = $out['badge'] ? chat_alert($me) : null;
     json_out($out);
 }

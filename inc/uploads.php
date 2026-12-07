@@ -29,6 +29,20 @@ const OVERTIME_TYPES = DOC_TYPES + [
     'video/x-m4v'     => 'm4v',
 ];
 
+/** Audio files and voice notes, stored under these standard types (upload_mime() maps the other names they come under). */
+const AUDIO_TYPES = [
+    'audio/mpeg' => 'mp3',
+    'audio/mp4'  => 'm4a',
+    'audio/aac'  => 'aac',
+    'audio/ogg'  => 'ogg',
+    'audio/wav'  => 'wav',
+    'audio/webm' => 'weba',
+    'audio/flac' => 'flac',
+];
+
+/** Chat messages take photos, documents, audio files and voice notes (audio up to video_max_mb()). */
+const CHAT_TYPES = DOC_TYPES + AUDIO_TYPES;
+
 /** A php.ini size ("64M", "1G", "512K") in bytes; 0 means no limit. */
 function ini_bytes(string $v): int
 {
@@ -63,6 +77,24 @@ function upload_mime(array $f, array $types): string
 {
     $mime = (string)(new finfo(FILEINFO_MIME_TYPE))->file($f['tmp_name']);
     $ext = strtolower(pathinfo((string)$f['name'], PATHINFO_EXTENSION));
+    if (isset($types['audio/mpeg'])) {
+        // The same audio comes under several names, and a recorded voice note's container (WebM, MP4) is seen as video.
+        $alias = [
+            'audio/x-m4a' => 'audio/mp4', 'audio/m4a' => 'audio/mp4', 'audio/x-wav' => 'audio/wav', 'audio/wave' => 'audio/wav',
+            'audio/vnd.wave' => 'audio/wav', 'audio/x-hx-aac-adts' => 'audio/aac', 'audio/x-aac' => 'audio/aac', 'audio/mp3' => 'audio/mpeg',
+            'audio/x-mpeg' => 'audio/mpeg', 'audio/x-flac' => 'audio/flac', 'audio/x-opus+ogg' => 'audio/ogg', 'application/ogg' => 'audio/ogg',
+        ];
+        $mime = $alias[$mime] ?? $mime;
+        $audioExt = ['weba' => 'audio/webm', 'm4a' => 'audio/mp4', 'ogg' => 'audio/ogg', 'opus' => 'audio/ogg', 'aac' => 'audio/aac', 'mp3' => 'audio/mpeg'];
+        if (in_array($mime, ['video/webm', 'video/mp4', 'video/quicktime', 'video/3gpp', 'video/x-matroska'], true)) {
+            if (isset($audioExt[$ext])) {
+                return $audioExt[$ext];
+            }
+            if ($ext === 'webm' && str_starts_with((string)($f['type'] ?? ''), 'audio/')) {
+                return 'audio/webm';
+            }
+        }
+    }
     $byExt = array_flip($types)[$ext] ?? null;
     $containers = [
         'application/zip' => ['docx', 'xlsx'], 'application/octet-stream' => ['docx', 'xlsx', 'doc', 'xls'],
@@ -112,12 +144,14 @@ function check_uploads(string $field = 'files', int $existing = 0, array $types 
             return $f['name'] . ' isn\'t a supported file. Use ' . match (true) {
                 $types === UPLOAD_TYPES => 'JPG, PNG, WEBP, GIF or PDF.',
                 $types === OVERTIME_TYPES => 'a photo, screenshot, video (MP4, MOV, WEBM), PDF, Word or Excel file.',
+                $types === CHAT_TYPES => 'a photo, audio (MP3, M4A, OGG, WAV), PDF, Word or Excel file.',
                 default => 'PDF, Word, Excel or a photo.',
             };
         }
-        $video = str_starts_with($mime, 'video/');
-        if ($f['size'] > ($video ? video_max_mb() * 1048576 : $maxBytes)) {
-            return $f['name'] . ' is larger than ' . ($video ? video_max_mb() : cfg('upload_max_mb', 8)) . 'MB.';
+        // Videos and audio get the larger media limit.
+        $media = str_starts_with($mime, 'video/') || str_starts_with($mime, 'audio/');
+        if ($f['size'] > ($media ? video_max_mb() * 1048576 : $maxBytes)) {
+            return $f['name'] . ' is larger than ' . ($media ? video_max_mb() : cfg('upload_max_mb', 8)) . 'MB.';
         }
         if (str_starts_with($mime, 'image/') && @getimagesize($f['tmp_name']) === false) {
             return $f['name'] . ' isn\'t a valid image.';

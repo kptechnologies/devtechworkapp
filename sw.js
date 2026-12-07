@@ -2,21 +2,34 @@
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 
+const ua = self.navigator.userAgent || '';
+const apple = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && !/Chrome|Chromium|Firefox|Edg/.test(ua));
+
 self.addEventListener('push', (e) => {
   let m = {};
   try { m = e.data ? e.data.json() : {}; } catch { m = { title: e.data ? e.data.text() : 'Staff portal' }; }
   // A before-due reminder stays on screen with buttons to snooze it or escalate it.
   const rem = m.rid && m.token ? { rid: m.rid, token: m.token } : null;
-  e.waitUntil(self.registration.showNotification(m.title || 'Staff portal', {
-    body: m.body || '',
-    icon: 'assets/logo-mark.png',
-    badge: 'assets/logo-mark.png',
-    tag: m.tag || undefined,
-    renotify: !!m.tag,
-    requireInteraction: !!rem,
-    actions: rem ? [{ action: 'snooze', title: 'Remind in 10 min' }, { action: 'escalate', title: 'Escalate' }] : [],
-    data: { link: m.link || '', rem },
-  }));
+  e.waitUntil((async () => {
+    // A chat message while the portal is open on screen: the page pops up its own alert, so tell it to check now instead.
+    // Safari drops the subscription when a push shows nothing, so there it always shows the phone alert.
+    if (m.kind === 'chat' && !apple) {
+      const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      const onScreen = wins.filter((w) => w.url.startsWith(self.registration.scope) && w.visibilityState === 'visible' && w.focused);
+      if (onScreen.length) { onScreen.forEach((w) => w.postMessage({ chat: m.link || 'chat' })); return; }
+    }
+    await self.registration.showNotification(m.title || 'Staff portal', {
+      body: m.body || '',
+      icon: 'assets/logo-mark.png',
+      badge: 'assets/logo-mark.png',
+      tag: m.tag || undefined,
+      renotify: !!m.tag,
+      requireInteraction: !!rem,
+      vibrate: m.kind === 'chat' ? [80, 60, 80] : undefined,
+      actions: rem ? [{ action: 'snooze', title: 'Remind in 10 min' }, { action: 'escalate', title: 'Escalate' }] : [],
+      data: { link: m.link || '', rem },
+    });
+  })());
 });
 
 /** Answers a reminder from its alert button, then shows what happened. */
