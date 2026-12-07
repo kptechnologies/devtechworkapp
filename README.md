@@ -71,6 +71,7 @@ Balances refresh on every open screen about every 10 seconds, so staff see money
 - **Direct messages**: anyone can message any active person. Press **New** and pick them.
 - **Group chats**: admins, managers, sub admins and supervisors can make a group (**New → New group**). The person who made it, or an admin, can rename it, add people and remove people from the **ⓘ** button. Other members can leave.
 - The **+** button sends **Photos** (from the gallery), a **Camera** shot (phones), **Audio** files (MP3, M4A, OGG, WAV) or a **Document** (PDF, Word, Excel). Paste a screenshot straight into the message box. Photos are made smaller before they upload.
+- **Bold and italic**, as in WhatsApp: `*bold*` shows as **bold** and `_italic_` as *italic*. The marks must sit right against the words, so `* this *`, `snake_case` and `2*3*4` stay exactly as typed.
 - **Voice messages**: with nothing typed, the send button is a microphone. Tap it, speak, then tap send (or the bin to throw it away). Up to 5 minutes. Recording needs the portal on HTTPS.
 - Audio files and voice messages can take up to the video size limit (`upload_max_video_mb`); other files the normal limit (`upload_max_mb`).
 - It shows who's **online**, when someone is **typing**, and ticks for **sent** (✓) and **seen** (✓✓). In a group, hold the pointer over ✓✓ to see who has read it.

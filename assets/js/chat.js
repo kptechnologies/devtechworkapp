@@ -24,8 +24,18 @@
     return fmtDate ? fmtDate(k) : k;
   };
   const listTime = (d) => (dayLabel(d) === 'Today' ? timeOf(d) : dayLabel(d));
-  /** Escape, then turn web links into clickable links and keep line breaks. */
-  const richText = (s) => esc(s).replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
+  const URL_RE = /(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])/g;
+  /* WhatsApp-style *bold* and _italic_. The marks must hug the words ("* not this *"), sit on one line, and not be
+     inside a word (so snake_case_names and 2*3*4 stay as typed). */
+  const BOLD_RE = /(^|[^\w*])\*(?=\S)([^*\n]*?\S)\*(?![\w*])/g;
+  const ITALIC_RE = /(^|[^\w_])_(?=\S)([^_\n]*?\S)_(?![\w_])/g;
+  /** Bold and italic on already-escaped text. */
+  const fmtMarks = (h) => h.replace(BOLD_RE, '$1<b>$2</b>').replace(ITALIC_RE, '$1<i>$2</i>');
+  /** The same marks taken off, for one-line previews in the chat list. */
+  const plainMarks = (t) => String(t || '').replace(BOLD_RE, '$1$2').replace(ITALIC_RE, '$1$2');
+  /** Escape, make web links clickable, and apply bold/italic outside the links (a link's underscores are left alone). */
+  const richText = (s) => esc(s).split(URL_RE)
+    .map((part, i) => (i % 2 ? `<a href="${part}" target="_blank" rel="noopener noreferrer">${part}</a>` : fmtMarks(part))).join('');
   const avatar = (name, online, cls = '') => `<div class="chat-av ${cls}"><div class="avatar ${cls === 'sm' ? 'sm' : ''}">${esc(initials(name))}</div>${online ? '<span class="chat-on" title="Online"></span>' : ''}</div>`;
   const groupAv = (cls = '') => `<div class="chat-av ${cls}"><div class="avatar ${cls === 'sm' ? 'sm' : ''}" style="background:var(--info-soft);color:var(--info)"><i class="ti ti-users" style="font-size:16px"></i></div></div>`;
   const fmtSize = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
@@ -251,7 +261,7 @@
         ${c.kind === 'group' ? groupAv() : avatar(c.title, c.online)}
         <div class="main-col">
           <div class="chat-item-top"><span class="t">${esc(c.title)}</span><span class="faint small">${c.last_message_id ? esc(listTime(c.last_at)) : ''}</span></div>
-          <div class="chat-item-bot"><span class="s ${c.unread ? 'strong' : ''}">${c.last_message_id ? (c.last_mine ? 'You: ' : c.kind === 'group' && c.last_user_name ? esc(c.last_user_name.split(' ')[0]) + ': ' : '') + esc(c.preview) : `<i>${c.members} members</i>`}</span>
+          <div class="chat-item-bot"><span class="s ${c.unread ? 'strong' : ''}">${c.last_message_id ? (c.last_mine ? 'You: ' : c.kind === 'group' && c.last_user_name ? esc(c.last_user_name.split(' ')[0]) + ': ' : '') + esc(plainMarks(c.preview)) : `<i>${c.members} members</i>`}</span>
             ${c.unread ? `<span class="badge">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}</div>
         </div>
       </button>`).join('');
