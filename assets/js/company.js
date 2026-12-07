@@ -60,9 +60,9 @@
       ${kind !== 'adjust' ? `<div class="form-row"><div class="field"><label for="cx-meth">Method</label><select id="cx-meth" name="method">${App.opts(App.cfg.payment_methods, v.method, { placeholder: '—' })}</select></div>
         ${exp ? `<div class="field"><label for="cx-job">Job order</label><select id="cx-job" name="job_id">${App.opts(lists.jobs.map((j) => [j.id, `${j.ref} · ${j.title}`]), v.job_id, { placeholder: 'None' })}</select></div>` : '<div></div>'}</div>` : ''}
       <div class="field"><label for="cx-desc">${exp ? 'What was it for?' : 'Note'}${kind === 'topup' ? '' : ' <span class="req">*</span>'}</label><textarea id="cx-desc" name="description" rows="2" placeholder="${exp ? '2 x 200Ah batteries for Greenfield inverter' : ''}">${esc(v.description || '')}</textarea></div>
-      <div class="field"><div class="label">Receipts / invoices</div><div id="cx-files"></div></div></form>`,
+      <div class="field"><div class="label">Receipts</div><div id="cx-files"></div></div></form>`,
     `<button class="btn ghost" data-close>Cancel</button><button class="btn primary" id="cx-ok"><i class="ti ti-check"></i>Save</button>`);
-    const up = App.uploader($('#cx-files', el), { existing: t?.attachments?.length || 0, label: 'Add receipt' });
+    const up = App.uploader($('#cx-files', el), { existing: t?.attachments?.length || 0, label: 'Add receipt', accept: 'image/*', help: 'Screenshot or photo of the receipt' });
     $('#cx-ok', el).addEventListener('click', async (e) => {
       const form = $('#cx-form', el);
       const d = { ...App.formData(form), kind, id: t?.id || 0 };

@@ -92,7 +92,7 @@ if (!$path || !$base || !str_starts_with($path, $base) || !is_file($path)) {
     exit('File missing.');
 }
 $mime = $thumb ? 'image/jpeg' : $a['mime'];
-if (!isset(OVERTIME_TYPES[$mime])) {
+if (!isset(OVERTIME_TYPES[$mime]) && !isset(AUDIO_TYPES[$mime])) {
     $mime = 'application/octet-stream';
 }
 $name = preg_replace('/[^\w.\- ]+/u', '_', $a['original_name']);
@@ -103,10 +103,10 @@ header("Content-Security-Policy: default-src 'none'; img-src 'self'; media-src '
 header('Cache-Control: private, max-age=86400');
 header('Accept-Ranges: bytes');
 // Word and Excel files can't be shown in the browser, so they always download.
-$inline = empty($_GET['download']) && (str_starts_with($mime, 'image/') || str_starts_with($mime, 'video/') || $mime === 'application/pdf');
+$inline = empty($_GET['download']) && (str_starts_with($mime, 'image/') || str_starts_with($mime, 'video/') || str_starts_with($mime, 'audio/') || $mime === 'application/pdf');
 header('Content-Disposition: ' . ($inline ? 'inline' : 'attachment') . '; filename="' . $name . '"');
 
-// Videos are played in pieces: phones (iPhone especially) ask for byte ranges and won't play without them.
+// Videos and audio are played in pieces: phones (iPhone especially) ask for byte ranges and won't play without them.
 $start = 0;
 $end = $size - 1;
 if ($size > 0 && preg_match('/^bytes=(\d*)-(\d*)$/', (string)($_SERVER['HTTP_RANGE'] ?? ''), $m) && ($m[1] !== '' || $m[2] !== '')) {

@@ -239,7 +239,8 @@ function act_pulse(array $in, array $me): void
         'due_reminders' => due_reminders_for($me['id']),
         'statement_ack_pending' => (bool)statement_ack_pending_row($me['id']),
         'my_overtime' => overtime_unanswered($me['id']),
-        'chat'    => chat_badge($me),
+        'chat'    => $chat = chat_badge($me),
+        'chat_alert' => $chat ? chat_alert($me) : null,
     ] + job_badges($me);
     chat_touch_seen($me);
     if (is_management($me)) {

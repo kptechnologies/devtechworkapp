@@ -300,10 +300,12 @@
     const maxMb = App.cfg?.max_mb || 8;
     const videoMb = App.cfg?.max_video_mb || maxMb;
     const picked = [];
+    // Images only and no capture: Android opens the photo gallery straight away. Adding PDF (or any non-image type) makes it show a Camera / Files chooser instead.
+    const imagesOnly = accept.split(',').every((t) => t.trim().startsWith('image/'));
     container.innerHTML = `<div class="gallery"><label class="thumb add-file" title="${esc(label)}">
       <input type="file" accept="${accept}" multiple class="sr" ${capture ? 'capture="environment"' : ''}>
-      <div style="text-align:center"><i class="ti ti-camera-plus" style="font-size:24px"></i><div class="small">${esc(label)}</div></div></label></div>
-      <div class="help faint small" style="margin-top:6px">${esc(help || 'JPG, PNG, WEBP or PDF')} · up to ${max} files · ${maxMb}MB each${/video/.test(accept) ? ` (videos ${videoMb}MB)` : ''}</div>`;
+      <div style="text-align:center"><i class="ti ti-${capture ? 'camera' : 'photo'}-plus" style="font-size:24px"></i><div class="small">${esc(label)}</div></div></label></div>
+      <div class="help faint small" style="margin-top:6px">${esc(help || (imagesOnly ? 'JPG, PNG or WEBP' : 'JPG, PNG, WEBP or PDF'))} · up to ${max} files · ${maxMb}MB each${/video/.test(accept) ? ` (videos ${videoMb}MB)` : ''}</div>`;
     const gal = $('.gallery', container);
     const input = $('input', container);
     const addBtn = $('.add-file', container);
@@ -627,6 +629,12 @@
   function renderShell() {
     const items = navItems();
     const u = App.user;
+    // Phone menu: four pages with Chat as a big button in the middle (it's used all day). Profile moves to the avatar in the top bar.
+    const short = (t) => t.replace('Expense review', 'Review').replace('Send payment', 'Pay').replace('Work reports', 'Reports').replace('My reports', 'Reports')
+      .replace('New report', 'Report').replace('Job orders', 'Jobs').replace('My jobs', 'Jobs').replace('Notes & memos', 'Memos');
+    const mobLink = (i) => `<a href="#/${i.href}" data-nav="${i.href}"><i class="ti ti-${i.icon}"></i>${esc(short(i.text))}${i.badge ? `<span class="badge hide" data-badge="${i.badge}"></span>` : ''}</a>`;
+    const mob = items.filter((i) => (i.mobile || i.mobileOnly) && i.href !== 'profile' && i.href !== 'chat').slice(0, 4);
+    const mobChat = `<a href="#/chat" data-nav="chat" class="mnav-chat" aria-label="Chat"><span class="mnav-chat-btn"><i class="ti ti-messages"></i><span class="badge hide" data-badge="chat"></span></span><b>Chat</b></a>`;
     $('#app').innerHTML = `
       <div class="shell">
         <aside class="sidebar">
@@ -644,15 +652,15 @@
             <div class="title" id="page-title"></div>
             <div class="spacer"></div>
             <span class="live" id="live-dot" title="Balances update automatically">Live</span>
-            <a class="icon-btn" id="chat-btn" href="#/chat" aria-label="Chat" title="Chat"><i class="ti ti-messages"></i><span class="dot hide" id="chat-dot"></span></a>
+            <a class="icon-btn desktop-only" id="chat-btn" href="#/chat" aria-label="Chat" title="Chat"><i class="ti ti-messages"></i><span class="dot hide" id="chat-dot"></span></a>
             <button class="icon-btn" id="theme-btn" aria-label="Toggle dark mode"><i class="ti ti-moon"></i></button>
             <button class="icon-btn" id="bell-btn" aria-label="Notifications"><i class="ti ti-bell"></i><span class="dot hide" id="bell-dot"></span></button>
+            <a class="top-avatar mobile-only" href="#/profile" data-nav="profile" aria-label="Profile" title="Profile"><span class="avatar sm">${esc(initials(u.name))}</span></a>
             <button class="icon-btn desktop-only" id="logout-btn" aria-label="Sign out" title="Sign out"><i class="ti ti-logout"></i></button>
           </header>
           <main class="content" id="view"></main>
         </div>
-        <nav class="mobile-nav">${items.filter((i) => i.mobile || i.mobileOnly).slice(0, 5).map((i) =>
-          `<a href="#/${i.href}" data-nav="${i.href}"><i class="ti ti-${i.icon}"></i>${esc(i.text.replace('Expense review', 'Review').replace('Send payment', 'Pay').replace('Work reports', 'Reports').replace('My reports', 'Reports').replace('New report', 'Report').replace('Job orders', 'Jobs').replace('My jobs', 'Jobs').replace('Notes & memos', 'Memos'))}${i.badge ? `<span class="badge hide" data-badge="${i.badge}"></span>` : ''}</a>`).join('')}</nav>
+        <nav class="mobile-nav">${mob.slice(0, 2).map(mobLink).join('')}${mobChat}${mob.slice(2).map(mobLink).join('')}</nav>
       </div>`;
     $('#logout-btn').addEventListener('click', logout);
     $('#bell-btn').addEventListener('click', openNotifications);
@@ -661,6 +669,7 @@
   }
   async function logout() {
     try { const r = await api('logout', { data: {} }); App.csrf = r.csrf; } catch { /* ignore */ }
+    App.setChatBadge?.(0); // clear the unread count from the tab title and app icon
     App.user = null;
     location.hash = '';
     renderLogin();
@@ -723,6 +732,7 @@
     if ('edit_requests' in p) App.badges.edit_requests = p.edit_requests;
     if ('chat' in p) {
       App.badges.chat = p.chat;
+      App.setChatBadge?.(p.chat); // also the tab title and the home screen icon count (chat.js)
       const d = $('#chat-dot');
       if (d) { d.textContent = p.chat > 9 ? '9+' : p.chat; d.classList.toggle('hide', !p.chat); }
     }
@@ -780,6 +790,7 @@
       const p = await api('pulse');
       $('#live-dot')?.classList.remove('off');
       setBadges(p);
+      if ('chat_alert' in p) App.chatAlert?.(p.chat_alert);
       const prev = App.wallet?.balance;
       App.wallet = p.wallet;
       $$('[data-live-balance]').forEach((el) => {

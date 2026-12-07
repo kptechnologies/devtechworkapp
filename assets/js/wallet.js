@@ -181,7 +181,7 @@
 
     let replyUp = null;
     if ($('#tx-reply', el)) {
-      replyUp = App.uploader($('#tx-reply-files', el), { existing: t.attachments.length, label: 'Add receipt' });
+      replyUp = App.uploader($('#tx-reply-files', el), { existing: t.attachments.length, label: 'Add receipt', accept: 'image/*', help: 'Screenshot or photo of the receipt' });
       $('#tx-reply', el).addEventListener('submit', async (e) => {
         e.preventDefault();
         const reply = e.target.reply.value.trim();
@@ -264,7 +264,7 @@
       </form>`,
       `<button class="btn ghost" data-close>Cancel</button><button class="btn primary" id="ex-save"><i class="ti ti-check"></i>${existing ? 'Save changes' : 'Save expense'}</button>`);
     const form = $('#ex-form', el);
-    const up = App.uploader($('#ex-files', el), { existing: existing?.attachments?.length || 0, label: 'Add receipt', capture: false });
+    const up = App.uploader($('#ex-files', el), { existing: existing?.attachments?.length || 0, label: 'Add receipt', accept: 'image/*', help: 'Screenshot or photo of the receipt' });
     const update = () => {
       const amt = Number(form.amount.value) || 0;
       const after = startBal - amt;
@@ -377,7 +377,7 @@
           <ul class="list">${staff.map((s) => `<li class="li" onclick="location.hash='#/wallet/${s.id}'"><div class="avatar sm">${esc(App.initials(s.name))}</div><div class="main-col"><div class="t">${esc(s.name)}</div>
           <div class="s">Spent today ${money(s.spent_today)}</div></div><span class="amt ${s.balance < 0 ? 'bad' : ''}">${money(s.balance)}</span></li>`).join('')}</ul></div></div></div>`;
     const form = $('#py-form', ctx.el);
-    const up = App.uploader($('#py-files', ctx.el), { label: 'Add receipt' });
+    const up = App.uploader($('#py-files', ctx.el), { label: 'Add receipt', accept: 'image/*', help: 'Screenshot of the transfer' });
     const sum = () => {
       const d = App.formData(form);
       const n = (d.user_ids || []).length;
