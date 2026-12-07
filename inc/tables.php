@@ -2,7 +2,7 @@
 /** Database tables (MySQL 5.7+ / MariaDB 10.3+). Safe to run repeatedly. */
 
 /** Bump when table_sql() or column_sql() changes; ensure_schema() then upgrades existing installs. */
-const SCHEMA_VERSION = 37;
+const SCHEMA_VERSION = 38;
 function table_sql(): array
 {
     $t = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
@@ -978,6 +978,17 @@ function table_sql(): array
             deleted_at DATETIME NULL,
             created_at DATETIME NOT NULL,
             KEY idx_chat (chat_id, id)
+        ) $t",
+        // v38: when each member read a group's messages. chat_members.last_read_id only moves forward; each row here is one
+        // move, covering the messages after from_id up to upto_id, read at read_at. Message info shows who read what, and when.
+        "CREATE TABLE IF NOT EXISTS chat_reads (
+            id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            chat_id INT UNSIGNED NOT NULL,
+            user_id INT UNSIGNED NOT NULL,
+            from_id INT UNSIGNED NOT NULL,
+            upto_id INT UNSIGNED NOT NULL,
+            read_at DATETIME NOT NULL,
+            KEY idx_chat (chat_id, upto_id)
         ) $t",
     ];
 }
