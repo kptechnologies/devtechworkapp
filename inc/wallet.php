@@ -71,11 +71,11 @@ function wallet_add(array $t): int
         'debit'  => -$amount,
         'adjust' => round((float)$t['amount'], 2),
     };
-    q('INSERT INTO wallet_txns (user_id, kind, category, amount, effect, description, route, txn_date, status, request_id, report_id, created_by, source, created_at, updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW())', [
+    q('INSERT INTO wallet_txns (user_id, kind, category, amount, effect, description, route, txn_date, status, request_id, report_id, job_id, created_by, source, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW())', [
         $t['user_id'], $kind, $t['category'] ?? '', $amount, $effect,
         $t['description'] ?? '', $t['route'] ?? '', $t['txn_date'] ?? today(),
-        $t['status'] ?? 'posted', $t['request_id'] ?? null, $t['report_id'] ?? null,
+        $t['status'] ?? 'posted', $t['request_id'] ?? null, $t['report_id'] ?? null, $t['job_id'] ?? null,
         $t['created_by'] ?? null, $t['source'] ?? 'app', $t['created_at'] ?? date('Y-m-d H:i:s'),
     ]);
     return (int)db()->lastInsertId();

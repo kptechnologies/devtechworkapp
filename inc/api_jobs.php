@@ -272,6 +272,11 @@ function job_spending(int $jobId, array $me): array
     }
     unset($r);
     $tot['days'] = count($days);
+    // Payments the admin posted to this job (allowances, work budgets, approved funding requests).
+    $paid = q("SELECT COUNT(*) AS n, COALESCE(SUM(amount),0) AS total FROM wallet_txns WHERE job_id = ? AND kind = 'credit'"
+        . (can_review_money($me) ? '' : ' AND user_id = ' . (int)$me['id']), [$jobId])->fetch();
+    $tot['paid'] = (float)$paid['total'];
+    $tot['paid_count'] = (int)$paid['n'];
     return ['items' => $rows, 'totals' => $tot, 'all' => can_review_money($me)];
 }
 
