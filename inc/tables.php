@@ -2,7 +2,7 @@
 /** Database tables (MySQL 5.7+ / MariaDB 10.3+). Safe to run repeatedly. */
 
 /** Bump when table_sql() or column_sql() changes; ensure_schema() then upgrades existing installs. */
-const SCHEMA_VERSION = 39;
+const SCHEMA_VERSION = 40;
 function table_sql(): array
 {
     $t = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
@@ -1109,6 +1109,12 @@ function column_sql(): array
         ['reports', 'stock_short', 'SMALLINT UNSIGNED NOT NULL DEFAULT 0'],
         // v37: when the person last had the portal open, for "online" in chat
         ['users', 'last_seen_at', 'DATETIME NULL'],
+        // v40: proof of work on expenses and funding requests, and the job order the money was spent on
+        ['wallet_txns', 'job_id', 'INT UNSIGNED NULL'],
+        ['wallet_txns', 'job_outcome', "VARCHAR(10) NOT NULL DEFAULT ''"],
+        ['wallet_txns', 'proof_note', 'TEXT NULL'],
+        ['fund_requests', 'job_id', 'INT UNSIGNED NULL'],
+        ['fund_requests', 'proof_note', 'TEXT NULL'],
     ];
 }
 

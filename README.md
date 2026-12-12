@@ -64,6 +64,19 @@ The first run uploads every file. Later runs only upload what changed.
 
 Balances refresh on every open screen about every 10 seconds, so staff see money arrive and admins see expenses come in without reloading.
 
+### Proof of work and job orders on every expense
+
+No job order, no expense; no proof of work, no expense.
+
+- **Every expense is charged to a job order.** Staff tick the job the money was for from the job orders they're on (open, in progress, sent back, or waiting for a check). Staff with no open job order can't log an expense or request funds: the app tells them to contact the admin to assign one first. A job that's still running can keep taking expenses day after day, so repeat trips all add up against it.
+- **How far the job got**: with each expense, staff say whether the job is **finished**, **work done but not finished**, or **no work done** (and why, in the proof). Choosing *finished* takes them to the job to mark it complete with photos and the client's sign-off.
+- **Proof of work**: every expense needs a note of the work done so far and at least one photo or screenshot of it, kept separately from receipts. The last proof photo can't be removed, only replaced.
+- **Funding requests** need the same: a job order and proof of the work done so far.
+- Each expense is written into the job's timeline, and the job page shows what's been spent on it (management sees everyone's; staff see their own).
+- **Job spending** (admins and managers who review money): what each job has cost, the number of days out, trips with no work done, money on unfinished jobs, and money **wasted** (no-work trips plus everything spent on cancelled jobs), by job and by staff member. Jobs with more than one day of spending that still aren't finished are shown in red. History imported from the old expense console is left out.
+- A job with expenses charged to it can't be deleted; cancel it instead, and its spending counts as wasted.
+- Admins' own expenses, and expenses logged before this update, don't need a job order or proof.
+
 ## Chat
 
 **Chat** is live messaging inside the portal. On a phone it's the big round button in the middle of the bottom menu (Profile is the avatar at the top right). On a computer it's in the menu and the speech-bubble button at the top of every page.

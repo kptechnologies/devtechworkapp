@@ -7,7 +7,7 @@
     const sign = t.kind === 'credit' ? 1 : t.kind === 'adjust' ? Math.sign(t.effect) : -1;
     const cls = t.status === 'rejected' ? 'faint' : sign > 0 ? 'in' : 'out';
     const title = t.kind === 'credit' ? t.category : t.kind === 'adjust' ? 'Balance adjustment' : (t.category || 'Expense');
-    const sub = [showUser ? t.user_name : '', t.description, t.route].filter(Boolean).join(' · ');
+    const sub = [showUser ? t.user_name : '', t.description, t.route, t.job_title ? 'Job: ' + t.job_title : ''].filter(Boolean).join(' · ');
     return `<li class="li" data-txn="${t.id}">
       <div class="li-icon ${txnTone(t)}"><i class="ti ti-${catIcon(t.category)}"></i></div>
       <div class="main-col"><div class="t">${esc(title)}</div><div class="s">${esc(fmtDate(t.txn_date))}${sub ? ' · ' + esc(sub) : ''}</div></div>
@@ -15,6 +15,42 @@
       <div style="margin-top:2px">${t.kind === 'debit' ? statusPill(t.status) : ''}${t.files ? ` <i class="ti ti-paperclip faint" style="font-size:14px"></i>` : ''}</div></div></li>`;
   };
   App.txnRow = txnRow;
+  const OUTCOME_TONE = { done: 'in', progress: 'info', none: 'bad' };
+  const outcomePill = (o) => (o && App.cfg.job_outcomes?.[o] ? `<span class="pill ${OUTCOME_TONE[o]}">${esc(App.cfg.job_outcomes[o])}</span>` : '');
+  App.outcomePill = outcomePill;
+
+  /** The staff member's open job orders, to charge money to. Keeps the one already linked even if it has since closed. */
+  async function myJobs(keep = null) {
+    let items = [];
+    try { items = (await api('jobs_list', { query: { mine: 1, status: 'active' } })).items; } catch { /* optional */ }
+    const list = items.map((j) => ({ id: j.id, ref: j.ref, title: j.title, client: j.client_name, status: j.status, due: j.due_date }));
+    if (keep?.id && !list.some((j) => +j.id === +keep.id)) list.unshift({ id: keep.id, ref: keep.ref || 'Job', title: keep.title || '', client: '', status: keep.status || '' });
+    return list;
+  }
+
+  /** Tick-list of the job orders the staff member is working on; one must be picked. */
+  const jobPicker = (jobs, selected, label) => `<div class="field" data-field="job_id"><div class="label">${label} <span class="req">*</span></div>
+    <div class="opts" style="flex-direction:column;align-items:stretch">${jobs.map((j) => `<label class="opt" style="width:100%">
+      <input type="radio" name="job_id" value="${j.id}" ${+selected === +j.id || jobs.length === 1 ? 'checked' : ''}>
+      <span style="flex:1;justify-content:flex-start"><i class="ti ti-clipboard-list" style="font-size:15px"></i><b>${esc(j.ref)}</b> ${esc(j.title)}${j.client ? ` <span class="faint">· ${esc(j.client)}</span>` : ''}</span></label>`).join('')}</div>
+    <div class="help">Every trip and purchase is counted against the job. If this job isn't listed, ask your admin to assign it to you first.</div></div>`;
+
+  /** Shown in place of the form when the staff member has no open job order: no job order, no expense. */
+  const noJobBlock = (what) => `<div class="empty"><i class="ti ti-clipboard-off"></i><h3>No job order assigned</h3>
+    <p>${esc(what)} must be charged to a job order, and you have no open job order assigned to you. Contact your admin to assign you a job order first.</p>
+    <div style="margin-top:12px"><a class="btn" href="#/chat" data-close><i class="ti ti-messages"></i>Message your admin</a></div></div>`;
+
+  /** Proof-of-work fields: what was done so far, and photos or screenshots of it. */
+  const proofFields = (prefix, note, existingCount, required) => `
+    <div class="sec-title" style="margin-top:4px"><i class="ti ti-camera-check"></i> Proof of work</div>
+    <div class="field"><label for="${prefix}-pn">What work have you done? ${required ? '<span class="req">*</span>' : ''}</label>
+      <textarea id="${prefix}-pn" name="proof_note" rows="3" placeholder="e.g. Installed 4 of 6 projectors at Mayday School; mounted brackets in JSS1–SS1">${esc(note || '')}</textarea>
+      <div class="help">Be specific: what you finished, what is left, and why.</div></div>
+    <div class="field" data-field="proof"><div class="label">Photos or screenshots of the work ${required ? '<span class="req">*</span>' : ''}</div>
+      ${existingCount ? `<p class="faint small" style="margin-bottom:6px">${existingCount} proof photo(s) already attached.</p>` : ''}<div id="${prefix}-proof"></div></div>`;
+  const proofUploader = (el, existing) => App.uploader(el, { existing, label: 'Add proof', accept: 'image/*', help: 'Photos of the finished or ongoing work, or screenshots' });
+  const withProof = (receipts, proof) => receipts.concat(proof.map((f) => ({ field: 'proof[]', file: f })));
+
   const bindTxns = (root) => $$('[data-txn]', root).forEach((r) => r.addEventListener('click', () => openTxn(+r.dataset.txn)));
 
   const heroHtml = (w, { name = null } = {}) => `
@@ -167,27 +203,38 @@
         ${t.route ? `<dt>Route</dt><dd>${esc(t.route)}</dd>` : ''}
         ${t.report ? `<dt>Work report</dt><dd><a href="#/reports/${t.report.id}">${esc(fmtDate(t.report.report_date))} · ${esc(t.report.location)}</a></dd>` : ''}
         ${t.request ? `<dt>Funding request</dt><dd>${esc(t.request.purpose)}</dd>` : ''}
+        ${t.job_id ? `<dt>Job order</dt><dd><a href="#/jobs/${t.job_id}">${esc(t.job_ref)} · ${esc(t.job_title || '')}</a> ${t.job_status ? `<span class="faint small">(${esc(t.job_status.replace('_', ' '))})</span>` : ''}
+          ${t.job_spend && canReviewMoney() ? `<div class="small ${+t.job_spend.no_work ? 'bad' : 'faint'}">${+t.job_spend.n} expense${+t.job_spend.n === 1 ? '' : 's'} on this job so far · ${money(t.job_spend.total)}${+t.job_spend.no_work ? ` · ${t.job_spend.no_work} with no work done` : ''}</div>` : ''}</dd>
+          <dt>Outcome</dt><dd>${outcomePill(t.job_outcome) || '—'}</dd>` : ''}
         <dt>Entered by</dt><dd>${esc(t.created_by_name || '—')} · ${esc(ago(t.created_at))}</dd>
         ${t.reviewed_by_name && t.status !== 'queried' ? `<dt>Reviewed by</dt><dd>${esc(t.reviewed_by_name)} · ${esc(fmtDateTime(t.reviewed_at))}${t.review_note && t.status === 'approved' ? '<br>' + esc(t.review_note) : ''}</dd>` : ''}
         ${t.source === 'import' ? '<dt>Source</dt><dd>Imported history</dd>' : ''}
       </dl>
-      <div class="sec-title">${t.kind === 'debit' ? 'Receipts and photos' : 'Attachments'}</div>
+      ${t.kind === 'debit' ? `<div class="sec-title"><i class="ti ti-camera-check"></i> Proof of work</div>
+        ${t.proof_note ? `<div class="note-box" style="margin-bottom:8px;white-space:pre-wrap">${esc(t.proof_note)}</div>` : ''}
+        <div id="tx-proof">${t.proof_attachments?.length ? App.gallery(t.proof_attachments, { removable: editable }) : '<p class="small bad">No proof of work was sent with this expense.</p>'}</div>` : ''}
+      <div class="sec-title">${t.kind === 'debit' ? 'Receipts' : 'Attachments'}</div>
       <div id="tx-files">${App.gallery(t.attachments, { removable: editable })}</div>
       ${t.request_attachments?.length ? `<div class="sec-title">Request attachments</div>${App.gallery(t.request_attachments)}` : ''}
-      ${mine && t.status === 'queried' ? `<div class="sec-title">Reply to the query</div><form id="tx-reply"><div class="field"><textarea name="reply" rows="3" placeholder="Explain, or add the missing receipt"></textarea></div>
-        <div class="field" id="tx-reply-files"></div><button class="btn primary" type="submit"><i class="ti ti-send"></i>Send reply</button></form>` : ''}
+      ${t.request_proof?.length ? `<div class="sec-title">Proof sent with the request</div>${App.gallery(t.request_proof)}` : ''}
+      ${mine && t.status === 'queried' ? `<div class="sec-title">Reply to the query</div><form id="tx-reply"><div class="field"><textarea name="reply" rows="3" placeholder="Explain, or add the missing receipt or proof"></textarea></div>
+        <div class="field"><div class="label">Receipt</div><div id="tx-reply-files"></div></div>
+        <div class="field"><div class="label">More proof of work</div><div id="tx-reply-proof"></div></div><button class="btn primary" type="submit"><i class="ti ti-send"></i>Send reply</button></form>` : ''}
       ${hist ? `<div class="sec-title">History</div>${hist}` : ''}`;
     App.bindGallery($('#tx-files', el));
+    if ($('#tx-proof', el)) App.bindGallery($('#tx-proof', el));
 
     let replyUp = null;
     if ($('#tx-reply', el)) {
       replyUp = App.uploader($('#tx-reply-files', el), { existing: t.attachments.length, label: 'Add receipt', accept: 'image/*', help: 'Screenshot or photo of the receipt' });
+      const replyProof = proofUploader($('#tx-reply-proof', el), t.proof_attachments?.length || 0);
+      replyUp.withProof = () => withProof(replyUp.files(), replyProof.files());
       $('#tx-reply', el).addEventListener('submit', async (e) => {
         e.preventDefault();
         const reply = e.target.reply.value.trim();
         if (!reply) { toast('Write a reply first.', true); return; }
         try {
-          await App.busy(e.submitter || e.target.querySelector('button'), () => api('expense_reply', { data: { id: t.id, reply }, files: replyUp.files() }));
+          await App.busy(e.submitter || e.target.querySelector('button'), () => api('expense_reply', { data: { id: t.id, reply }, files: replyUp.withProof() }));
           App.closeAll(); toast('Reply sent'); App.current?.refresh?.();
         } catch (err) { App.fail(err); }
       });
@@ -247,6 +294,14 @@
     const startBal = Number(w.balance) + (existing ? Number(existing.amount) : 0);
     let reports = [];
     try { reports = (await api('reports_list', { query: { limit: 10, user_id: existing ? existing.user_id : '' } })).items; } catch { /* optional */ }
+    const jobs = await myJobs(e.job_id ? { id: e.job_id, ref: e.job_ref, title: e.job_title } : null);
+    // Staff show their work with every expense; older expenses logged before this rule are left as they were.
+    const needProof = !isAdmin() && (!existing || !!(e.proof_note || e.job_id));
+    const outcomes = Object.entries(App.cfg.job_outcomes || {});
+    if (needProof && !jobs.length) {
+      App.modal('Add expense', noJobBlock('Every expense'), '<button class="btn ghost" data-close>Close</button>');
+      return;
+    }
     const el = App.modal(existing ? 'Edit expense' : 'Add expense', `
       <form id="ex-form" novalidate>
         <div class="field"><div class="label">Category <span class="req">*</span></div><div class="opts" data-field="category">
@@ -256,8 +311,13 @@
           <div class="field"><label for="ex-date">Date <span class="req">*</span></label><input type="date" id="ex-date" name="txn_date" value="${esc(e.txn_date || App.cfg.today)}" max="${App.addDays(App.cfg.today, 1)}"></div></div>
         <div class="field" id="ex-route-f"><label for="ex-route">Route (from → to)</label><input type="text" id="ex-route" name="route" value="${esc(e.route || '')}" placeholder="Office → Mayday School"></div>
         <div class="field"><label for="ex-desc">What was it for? <span class="req">*</span></label><textarea id="ex-desc" name="description" rows="2" placeholder="Keke to deliver robotics kits">${esc(e.description || '')}</textarea></div>
+        ${needProof || jobs.length ? jobPicker(jobs, e.job_id, 'Which job order was this for?') : ''}
+        <div class="field" id="ex-out-f"><div class="label">How far did the job get? <span class="req">*</span></div><div class="opts" data-field="job_outcome">
+          ${outcomes.map(([k, l]) => `<label class="opt"><input type="radio" name="job_outcome" value="${k}" ${e.job_outcome === k ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('')}</div>
+          <div class="help hide" id="ex-out-none">Say in the proof below why no work was done.</div></div>
+        ${proofFields('ex', e.proof_note, existing?.proof_attachments?.length || 0, needProof)}
         ${reports.length ? `<div class="field"><label for="ex-rep">Link to a work report (optional)</label><select id="ex-rep" name="report_id">${App.opts(reports.map((x) => [x.id, `${fmtDate(x.report_date)} · ${x.location}`]), e.report_id, { placeholder: 'No link' })}</select></div>` : ''}
-        <div class="field"><div class="label">Receipts and photos</div>${existing?.attachments?.length ? `<p class="faint small" style="margin-bottom:6px">${existing.attachments.length} file(s) already attached.</p>` : ''}<div id="ex-files"></div></div>
+        <div class="field"><div class="label">Receipts</div>${existing?.attachments?.length ? `<p class="faint small" style="margin-bottom:6px">${existing.attachments.length} file(s) already attached.</p>` : ''}<div id="ex-files"></div></div>
         <div class="card-pad" style="background:var(--surface-2);border-radius:10px;display:flex;justify-content:space-between;align-items:center">
           <span class="muted">Balance after</span><span id="ex-after" style="font-weight:600;font-size:16px" class="num"></span></div>
         <p class="small bad hide" id="ex-neg" style="margin-top:6px">This takes your balance below zero. You can still save it, and your admin will see it.</p>
@@ -265,6 +325,7 @@
       `<button class="btn ghost" data-close>Cancel</button><button class="btn primary" id="ex-save"><i class="ti ti-check"></i>${existing ? 'Save changes' : 'Save expense'}</button>`);
     const form = $('#ex-form', el);
     const up = App.uploader($('#ex-files', el), { existing: existing?.attachments?.length || 0, label: 'Add receipt', accept: 'image/*', help: 'Screenshot or photo of the receipt' });
+    const proofUp = proofUploader($('#ex-proof', el), existing?.proof_attachments?.length || 0);
     const update = () => {
       const amt = Number(form.amount.value) || 0;
       const after = startBal - amt;
@@ -273,6 +334,8 @@
       $('#ex-neg', el).classList.toggle('hide', !(after < 0 && amt > 0));
       const cat = App.formData(form).category || '';
       $('#ex-route-f', el).classList.toggle('hide', !/transport|logist|deliver/i.test(cat) && !form.route.value);
+      $('#ex-out-f', el).classList.toggle('hide', !App.formData(form).job_id);
+      $('#ex-out-none', el).classList.toggle('hide', App.formData(form).job_outcome !== 'none');
     };
     form.addEventListener('input', update);
     form.addEventListener('change', update);
@@ -283,41 +346,62 @@
       if (!(Number(data.amount) > 0)) errs.amount = 'Enter an amount above 0.';
       if (!data.description.trim()) errs.description = 'Say what the money was for.';
       if (!data.category) errs.category = 'Pick a category.';
-      if (Object.keys(errs).length) { App.showErrors(form, errs); return; }
+      if (needProof && !data.job_id) errs.job_id = 'Pick the job order this money was spent on.';
+      if (data.job_id && !data.job_outcome) errs.job_outcome = 'Say how far the job got.';
+      if (needProof && !data.proof_note.trim()) errs.proof_note = 'Say what work you have done so far.';
+      if (needProof && !proofUp.count() && !existing?.proof_attachments?.length) errs.proof = 'Add at least one photo or screenshot of the work.';
+      if (Object.keys(errs).length) { App.showErrors(form, errs); toast('No proof of work, no expense. Fill in the highlighted fields.', true); return; }
       if (existing) data.id = existing.id;
       try {
-        const r = await App.busy(ev.currentTarget, () => api('expense_save', { data, files: up.files() }));
+        const r = await App.busy(ev.currentTarget, () => api('expense_save', { data, files: withProof(up.files(), proofUp.files()) }));
         if (!existing || existing.user_id == App.user.id) App.wallet = r.wallet;
         App.closeAll();
         toast(existing ? 'Expense updated' : `Expense saved · balance ${money(r.wallet.balance)}`);
         App.poll();
         App.current?.refresh?.();
+        // They said the job is finished: take them to it to mark it complete with photos and the client's sign-off.
+        if (r.finish_job && await App.confirm('Mark the job complete?', 'You said this job is finished. Mark it complete now with photos of the finished work and the client\'s sign-off, so your admin can check it.', { ok: 'Open the job' })) {
+          location.hash = '#/jobs/' + r.finish_job;
+        }
       } catch (err) { App.showErrors(form, err.fields); App.fail(err); }
     });
   }
   App.openExpense = openExpense;
 
   /* --------------------------------------------------------- request form */
-  function openRequest() {
+  async function openRequest() {
+    const jobs = await myJobs();
+    const needProof = !isAdmin();
+    if (needProof && !jobs.length) {
+      App.modal('Request funds', noJobBlock('Every request for money'), '<button class="btn ghost" data-close>Close</button>');
+      return;
+    }
     const el = App.modal('Request funds', `
       <form id="rq-form" novalidate>
+        ${needProof ? '<p class="muted small" style="margin-bottom:12px">Show the work you have done with the money you already have. Requests without proof of work can\'t be sent.</p>' : ''}
         <div class="field"><label for="rq-amt">Amount (${esc(App.cfg.currency)}) <span class="req">*</span></label><input type="number" id="rq-amt" name="amount" class="amount-input" inputmode="decimal" min="0" step="0.01" placeholder="0.00" autofocus></div>
         <div class="field"><label for="rq-p">What's it for? <span class="req">*</span></label><textarea id="rq-p" name="purpose" rows="3" placeholder="Projector bracket and screws for Soar High installation"></textarea></div>
+        ${jobs.length ? jobPicker(jobs, '', 'Which job order is the money for?') : ''}
         <div class="field"><label for="rq-d">Needed by</label><input type="date" id="rq-d" name="needed_by" min="${App.cfg.today}"></div>
         <div class="field"><div class="label">Quote or photo (optional)</div><div id="rq-files"></div></div>
+        ${proofFields('rq', '', 0, needProof)}
       </form>`, `<button class="btn ghost" data-close>Cancel</button><button class="btn primary" id="rq-save"><i class="ti ti-send"></i>Send request</button>`);
     const form = $('#rq-form', el);
     const up = App.uploader($('#rq-files', el), { label: 'Add file' });
+    const proofUp = proofUploader($('#rq-proof', el), 0);
     $('#rq-save', el).addEventListener('click', async (ev) => {
       const data = App.formData(form);
       const errs = {};
       if (!(Number(data.amount) > 0)) errs.amount = 'Enter an amount above 0.';
       if (!data.purpose.trim()) errs.purpose = 'Say what the money is for.';
+      if (needProof && !data.job_id) errs.job_id = 'Pick the job order the money is for.';
+      if (needProof && !data.proof_note.trim()) errs.proof_note = 'Say what work you have done so far.';
+      if (needProof && !proofUp.count()) errs.proof = 'Add at least one photo or screenshot of the work.';
       if (Object.keys(errs).length) { App.showErrors(form, errs); return; }
       try {
-        await App.busy(ev.currentTarget, () => api('request_save', { data, files: up.files() }));
+        await App.busy(ev.currentTarget, () => api('request_save', { data, files: withProof(up.files(), proofUp.files()) }));
         App.closeAll(); toast('Request sent to your admin'); App.current?.refresh?.();
-      } catch (err) { App.fail(err); }
+      } catch (err) { App.showErrors(form, err.fields); App.fail(err); }
     });
   }
   App.openRequest = openRequest;
@@ -423,12 +507,14 @@
           <button class="btn sm success hide" id="rv-approve"><i class="ti ti-checks"></i>Approve selected</button>
           <button class="btn sm danger hide" id="rv-reject"><i class="ti ti-x"></i>Reject selected</button></div>
         <div class="card">${items.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th style="width:32px"><input type="checkbox" id="rv-all" aria-label="Select all"></th>
-          <th>Date</th><th>Staff</th><th>Category</th><th class="hide-sm">What for</th><th class="r">Amount</th><th>Status</th><th class="hide-sm"></th><th></th></tr></thead><tbody>
+          <th>Date</th><th>Staff</th><th>Category</th><th class="hide-sm">What for</th><th class="hide-sm">Job order</th><th class="r">Amount</th><th>Status</th><th class="hide-sm"></th><th></th></tr></thead><tbody>
           ${items.map((t) => `<tr class="click" data-txn="${t.id}"><td>${isAdmin() || +t.user_id !== App.user.id ? `<input type="checkbox" class="rv-c" value="${t.id}" aria-label="Select">` : ''}</td>
             <td class="num">${esc(fmtDate(t.txn_date, false))}</td><td>${esc(t.user_name)}</td><td><i class="ti ti-${catIcon(t.category)} faint"></i> ${esc(t.category)}</td>
             <td class="ellipsis hide-sm">${esc(t.description)}${t.route ? ` <span class="faint">· ${esc(t.route)}</span>` : ''}</td>
+            <td class="hide-sm">${t.job_id ? `<div class="ellipsis" style="max-width:200px">${esc(t.job_title || '')}</div>${outcomePill(t.job_outcome)}` : '<span class="faint small">—</span>'}</td>
             <td class="r num out" style="font-weight:600">${money(t.amount)}</td><td>${statusPill(t.status)}</td>
-            <td class="faint hide-sm">${t.files ? `<i class="ti ti-paperclip"></i>${t.files}` : '<span class="small bad">No receipt</span>'}</td>
+            <td class="faint hide-sm" style="white-space:nowrap">${t.proof_files ? `<span title="Proof of work photos"><i class="ti ti-camera-check"></i>${t.proof_files}</span>` : '<span class="small bad">No proof</span>'}
+              ${t.files ? `<span title="Receipts"><i class="ti ti-paperclip"></i>${t.files}</span>` : '<span class="small bad">No receipt</span>'}</td>
             <td style="white-space:nowrap">${['posted', 'queried'].includes(t.status) && (isAdmin() || +t.user_id !== App.user.id) ? `<button class="btn sm success" data-q="approved" title="Approve"><i class="ti ti-check"></i></button>
               <button class="btn sm danger" data-q="rejected" title="Reject"><i class="ti ti-x"></i></button>` : ''}</td></tr>`).join('')}
           </tbody></table></div>` : App.empty('checks', status === 'review' ? 'All caught up' : 'Nothing here', status === 'review' ? 'No expenses are waiting for review.' : '')}</div>`;
@@ -464,7 +550,11 @@
           <div class="main-col"><div class="t">${money(x.amount)}${admin ? ` · ${esc(x.user_name)}` : ''}</div>
             <div style="white-space:pre-wrap;font-size:13px">${esc(x.purpose)}</div>
             <div class="s">Asked ${esc(ago(x.created_at))}${x.needed_by ? ` · needed by ${esc(fmtDate(x.needed_by))}` : ''}${x.decided_by_name ? ` · ${esc(x.status)} by ${esc(x.decided_by_name)}` : ''}</div>
+            ${x.job_id ? `<div class="s"><i class="ti ti-clipboard-list"></i> <a href="#/jobs/${x.job_id}">${esc(x.job_ref)} · ${esc(x.job_title || '')}</a></div>` : ''}
             ${x.admin_note ? `<div class="note-box" style="margin-top:6px">${esc(x.admin_note)}</div>` : ''}
+            ${x.proof_note || x.proof_attachments.length ? `<div class="small" style="margin-top:8px;font-weight:600"><i class="ti ti-camera-check"></i> Proof of work</div>
+              ${x.proof_note ? `<div class="note-box" style="margin-top:4px;white-space:pre-wrap">${esc(x.proof_note)}</div>` : ''}
+              ${x.proof_attachments.length ? `<div style="margin-top:6px" class="rq-g">${App.gallery(x.proof_attachments)}</div>` : ''}` : ''}
             ${x.attachments.length ? `<div style="margin-top:8px" class="rq-g">${App.gallery(x.attachments)}</div>` : ''}</div>
           <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">${statusPill(x.status)}
             ${x.status === 'pending' && admin && (isAdmin() || +x.user_id !== App.user.id) ? `<button class="btn sm primary" data-ap="${x.id}" data-amt="${x.amount}"><i class="ti ti-check"></i>Approve</button><button class="btn sm danger" data-dc="${x.id}">Decline</button>` : ''}
