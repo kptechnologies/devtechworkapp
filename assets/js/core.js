@@ -533,6 +533,7 @@
         { href: 'requests', icon: 'cash', text: 'Funding requests', badge: 'requests' },
         { href: 'balances', icon: 'wallet', text: 'Balances' },
         { href: 'ledger', icon: 'list-details', text: 'Ledger' },
+        { href: 'job-spending', icon: 'report-money', text: 'Job spending' },
         { href: 'payroll', icon: 'report-money', text: 'Payroll', badge: 'payroll' },
         { href: 'edit-requests', icon: 'lock-open', text: 'Edit requests', badge: 'edit_requests' },
         { label: 'Company' },
@@ -572,6 +573,7 @@
       const money = canReviewMoney() ? [
         { href: 'review', icon: 'receipt', text: 'Expense review', badge: 'review' },
         { href: 'requests', icon: 'cash', text: 'Funding requests', badge: 'requests' },
+        { href: 'job-spending', icon: 'report-money', text: 'Job spending' },
       ] : [];
       return [
         { label: 'Manage' },

@@ -10,7 +10,27 @@
   const PRIORITY = { urgent: ['Urgent', 'bad'], high: ['High', 'out'], normal: ['Normal', ''], low: ['Low', ''] };
   const jobPill = (s) => { const [l, t] = JOB_STATUS[s] || [s, '']; return `<span class="pill ${t}">${esc(l)}</span>`; };
   const prioPill = (p) => (p === 'normal' || p === 'low' ? '' : `<span class="pill ${PRIORITY[p]?.[1] || ''}"><i class="ti ti-flag"></i>${esc(PRIORITY[p]?.[0] || p)}</span>`);
-  const KIND_ICON = { created: 'circle-plus', assign: 'users', status: 'arrows-exchange', complete: 'circle-check', comment: 'message', followup: 'message-forward', report: 'clipboard-text', visit: 'map-pin', edit: 'edit', priority: 'flag', task: 'checkbox', extension: 'clock-plus', doc: 'table' };
+  const KIND_ICON = { created: 'circle-plus', assign: 'users', status: 'arrows-exchange', complete: 'circle-check', comment: 'message', followup: 'message-forward', report: 'clipboard-text', visit: 'map-pin', edit: 'edit', priority: 'flag', task: 'checkbox', extension: 'clock-plus', doc: 'table', expense: 'receipt' };
+
+  /** Money charged to this job: every expense for those who review money, otherwise the viewer's own. */
+  const spendingHtml = (sp) => {
+    if (!sp || (!sp.items.length && !sp.all)) return '';
+    const t = sp.totals;
+    return `<div class="sec-title" style="display:flex;align-items:center;justify-content:space-between">${sp.all ? 'Money spent on this job' : 'Your expenses on this job'}
+        ${sp.all ? '<a class="btn sm ghost" href="#/job-spending"><i class="ti ti-report-money"></i>All jobs</a>' : ''}</div>
+      ${sp.items.length ? `<div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:8px">
+          <div><div class="faint small">Spent</div><b class="num">${App.money(t.total)}</b></div>
+          <div><div class="faint small">Expenses</div><b>${t.count}</b></div>
+          <div><div class="faint small">Days out</div><b>${t.days}</b></div>
+          <div><div class="faint small">No work done</div><b class="${t.no_work ? 'bad' : ''}">${t.no_work}${t.no_work ? ` · ${App.money(t.no_work_total)}` : ''}</b></div></div>
+        <ul class="list">${sp.items.map((x) => `<li class="li" data-txn="${x.id}"><div class="li-icon tone-out"><i class="ti ti-${App.catIcon(x.category)}"></i></div>
+          <div class="main-col"><div class="t">${esc(x.category)}${sp.all ? ` · ${esc(x.user_name)}` : ''}</div>
+            <div class="s">${esc(fmtDate(x.txn_date))}${x.route ? ' · ' + esc(x.route) : ''}${x.description ? ' · ' + esc(x.description) : ''}</div>
+            ${x.proof_note ? `<div class="s ellipsis">Work done: ${esc(x.proof_note)}</div>` : ''}</div>
+          <div style="text-align:right"><div class="amt out" style="${x.status === 'rejected' ? 'text-decoration:line-through' : ''}">${App.money(x.amount)}</div>
+            <div style="margin-top:2px">${App.outcomePill ? App.outcomePill(x.job_outcome) : ''}${+x.proof_files ? '' : ' <span class="small bad">No proof</span>'}</div></div></li>`).join('')}</ul>`
+        : '<p class="faint small">No expenses have been charged to this job yet.</p>'}`;
+  };
 
   /** What a shared link points at, for its icon and label. */
   function linkKind(url) {
@@ -219,11 +239,12 @@
         ${r.items.map((j) => `<tr class="click" data-job="${j.id}"><td><div style="font-weight:500">${esc(j.title)}</div><div class="faint small">${esc(j.ref)} ${prioPill(j.priority)}${taskChip(j)}</div></td>
           <td>${esc(j.client_name)}<div class="faint small">${esc(j.location)}</div></td><td><div class="chips">${assigneeChips(j.assignees)}</div></td>
           <td class="small">${dueText(j) || '<span class="faint">—</span>'}</td><td>${jobPill(j.status)}</td>
-          <td class="faint small">${j.photos ? `<i class="ti ti-photo"></i>${j.photos}` : ''}</td></tr>`).join('')}</tbody></table></div>
+          <td class="faint small" style="white-space:nowrap">${j.photos ? `<i class="ti ti-photo"></i>${j.photos}` : ''}${j.spent ? `<div title="${j.spend_count} expense(s) charged to this job"><i class="ti ti-receipt"></i>${App.money(j.spent)}</div>` : ''}</td></tr>`).join('')}</tbody></table></div>
         <ul class="list mobile-only">${r.items.map((j) => `<li class="li" data-job="${j.id}">
           <div class="li-icon ${j.overdue ? 'tone-bad' : 'tone-brand'}"><i class="ti ti-clipboard-list"></i></div>
           <div class="main-col"><div class="t">${esc(j.title)}</div><div class="s">${esc(j.ref)} · ${esc(j.client_name)}${j.assignees.length && admin ? ' · ' + esc(j.assignees.map((a) => a.name.split(' ')[0]).join(', ')) : ''}</div>
-          ${j.due_date || j.tasks_total || j.ext_pending || j.self_closed ? `<div class="s">${dueText(j)}${taskChip(j)}</div>` : ''}</div><div style="text-align:right">${jobPill(j.status)}${prioPill(j.priority) ? '<div style="margin-top:3px">' + prioPill(j.priority) + '</div>' : ''}</div></li>`).join('')}</ul>`;
+          ${j.due_date || j.tasks_total || j.ext_pending || j.self_closed ? `<div class="s">${dueText(j)}${taskChip(j)}</div>` : ''}
+          ${j.spent ? `<div class="s"><i class="ti ti-receipt"></i> ${App.money(j.spent)} spent · ${j.spend_count} expense${j.spend_count === 1 ? '' : 's'}</div>` : ''}</div><div style="text-align:right">${jobPill(j.status)}${prioPill(j.priority) ? '<div style="margin-top:3px">' + prioPill(j.priority) + '</div>' : ''}</div></li>`).join('')}</ul>`;
       $$('[data-job]', box).forEach((row) => row.addEventListener('click', () => openJob(+row.dataset.job)));
     };
     $$('#jb-tabs button', ctx.el).forEach((b) => b.addEventListener('click', () => {
@@ -448,6 +469,7 @@
         <div class="sec-title" style="display:flex;align-items:center;justify-content:space-between">Assigned to
           ${admin && !['done', 'cancelled'].includes(j.status) ? '<button class="btn sm ghost" id="jd-assign"><i class="ti ti-user-plus"></i>Assign / reassign</button>' : ''}</div>
         <div class="chips">${assigneeChips(j.assignees)}</div>
+        <div id="jd-spend">${spendingHtml(j.spending)}</div>
         <div class="sec-title">Timeline</div>
         <ol class="timeline">${j.updates.map((u) => `<li class="tl-${esc(u.kind)}"><div class="tl-dot"><i class="ti ti-${KIND_ICON[u.kind] || 'point'}"></i></div>
           <div class="tl-body"><div class="small"><b>${esc(u.user_name || 'System')}</b> <span class="faint">· ${esc(ago(u.created_at))}</span></div>
@@ -461,6 +483,7 @@
           <div id="jd-up"></div><div id="jd-links" style="margin-top:8px"></div>
           <button class="btn sm" type="submit" style="margin-top:8px"><i class="ti ti-send"></i>Post</button></form>` : ''}`;
       $$('.tl-files', el).forEach((g) => App.bindGallery(g));
+      $$('#jd-spend [data-txn]', el).forEach((r) => r.addEventListener('click', () => App.openTxn(+r.dataset.txn)));
       const up = $('#jd-up', el) ? App.uploader($('#jd-up', el), { label: 'Photo', capture: true }) : null;
       const lf = $('#jd-links', el) ? linkField($('#jd-links', el)) : null;
       $('#jd-comment', el)?.addEventListener('submit', async (e) => {

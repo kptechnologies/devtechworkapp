@@ -73,7 +73,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $public = ['session', 'login', 'reminder_act'];
 $getAllowed = ['session', 'pulse', 'statement_ack_pending', 'statement_acks', 'home', 'notifications', 'reports_list', 'reports_feed', 'report_get', 'report_handover', 'stock_schools', 'stock_school', 'stock_counts', 'issues', 'wallet', 'txn_get',
     'ledger', 'balances', 'requests_list', 'dashboard', 'users_list', 'settings_get', 'reports_export', 'ledger_export',
-    'jobs_list', 'job_get', 'jobs_export', 'jobs_due', 'staff_profile', 'tools_list', 'tools_export', 'tool_get', 'attendance_today', 'attendance_list', 'attendance_export',
+    'jobs_list', 'job_get', 'jobs_export', 'jobs_due', 'job_spending', 'staff_profile', 'tools_list', 'tools_export', 'tool_get', 'attendance_today', 'attendance_list', 'attendance_export',
     'attendance_report', 'attendance_report_export', 'clients_list', 'client_get', 'payroll_list', 'payroll_detail', 'payroll_export',
     'company_wallet', 'company_txn_get', 'company_export', 'projects_list', 'project_get', 'contractors_list', 'contractor_get', 'queries_list', 'query_get',
     'lessons_list', 'lesson_plans_open', 'lesson_plan_get', 'lessons_compliance', 'lessons_schools', 'lesson_assignments_list', 'schemes_list', 'scheme_weeks',
@@ -121,6 +121,7 @@ function public_config(array $me): array
         'remind'        => ['default' => due_reminder_settings()['offsets'], 'choices' => DUE_REMIND_CHOICES],
         'locations'     => location_options(),
         'categories'    => array_values(setting('expense_categories') ?: []),
+        'job_outcomes'  => JOB_OUTCOMES,
         'credit_types'  => array_values(setting('credit_types') ?: []),
         'allowance'     => (float)(setting('daily_allowance_default') ?: 0),
         'max_files'     => (int)cfg('upload_max_files', 6),
@@ -290,14 +291,22 @@ function act_attachment_delete(array $in, array $me): void
         if ((int)$a['user_id'] !== $me['id']) {
             fail('You can only remove your own files.', 403);
         }
-        if ($a['owner_type'] === 'txn') {
+        if (in_array($a['owner_type'], ['txn', 'txnproof'], true)) {
             $st = q('SELECT status FROM wallet_txns WHERE id = ?', [$a['owner_id']])->fetchColumn();
             if (!in_array($st, ['posted', 'queried'], true)) {
-                fail('This expense has been reviewed, so its receipts are locked.', 403);
+                fail('This expense has been reviewed, so its receipts and proof are locked.', 403);
             }
         }
+        // An expense or funding request must keep its proof of work: add the new photo first, then remove the old one.
+        if (in_array($a['owner_type'], ['txnproof', 'reqproof'], true)
+            && (int)q('SELECT COUNT(*) FROM attachments WHERE owner_type = ? AND owner_id = ?', [$a['owner_type'], $a['owner_id']])->fetchColumn() <= 1) {
+            fail('Proof of work must keep at least one photo. Add the new one first, then remove this one.', 403);
+        }
+        if ($a['owner_type'] === 'reqproof' && q('SELECT status FROM fund_requests WHERE id = ?', [$a['owner_id']])->fetchColumn() !== 'pending') {
+            fail('This request has been decided, so its proof is locked.', 403);
+        }
         // Files on a record are part of it: once the record is locked only an admin can remove them (inc/edit_lock.php).
-        $lockType = ['report' => 'report', 'txn' => 'expense', 'overtime' => 'overtime', 'lprep' => 'lesson_plan', 'lplan' => 'lesson_plan',
+        $lockType = ['report' => 'report', 'txn' => 'expense', 'txnproof' => 'expense', 'overtime' => 'overtime', 'lprep' => 'lesson_plan', 'lplan' => 'lesson_plan',
             'lclass' => 'lesson_class', 'lwork' => 'lesson_class'][$a['owner_type']] ?? null;
         if ($lockType) {
             require_unlocked($lockType, (int)$a['owner_id'], $me);

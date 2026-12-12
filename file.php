@@ -21,7 +21,7 @@ if (!$a) {
 // Management sees work files (reports, jobs, lessons, queries, attendance, tools); managers also see expense receipts and request files.
 $managerFile = (is_management($me) && in_array($a['owner_type'], ['report', 'attend', 'attendout', 'tool', 'avatar', 'query', 'jobnote',
     'lprep', 'lplan', 'lclass', 'lwork', 'lbrief', 'trainref', 'trainproof'], true))
-    || (can_review_money($me) && in_array($a['owner_type'], ['txn', 'request'], true));
+    || (can_review_money($me) && in_array($a['owner_type'], ['txn', 'txnproof', 'request', 'reqproof'], true));
 // The ideas board is open to everyone, so its photos are too.
 $managerFile = $managerFile || $a['owner_type'] === 'idea';
 // Overtime evidence: every management role reviews or recommends on claims.
@@ -55,8 +55,8 @@ if (!is_admin($me) && !$managerFile) {
     $owner = match ($a['owner_type']) {
         'report', 'ho_front', 'ho_back', 'ho_kit' => q('SELECT user_id FROM reports WHERE id = ?', [$a['owner_id']])->fetchColumn(),
         'takeover' => q('SELECT user_id FROM stock_takeovers WHERE id = ?', [$a['owner_id']])->fetchColumn(),
-        'txn'     => q('SELECT user_id FROM wallet_txns WHERE id = ?', [$a['owner_id']])->fetchColumn(),
-        'request' => q('SELECT user_id FROM fund_requests WHERE id = ?', [$a['owner_id']])->fetchColumn(),
+        'txn', 'txnproof' => q('SELECT user_id FROM wallet_txns WHERE id = ?', [$a['owner_id']])->fetchColumn(),
+        'request', 'reqproof' => q('SELECT user_id FROM fund_requests WHERE id = ?', [$a['owner_id']])->fetchColumn(),
         'attend', 'attendout' => q('SELECT user_id FROM attendance WHERE id = ?', [$a['owner_id']])->fetchColumn(),
         'tool'    => q('SELECT holder_id FROM tools WHERE id = ?', [$a['owner_id']])->fetchColumn(),
         'avatar'  => $a['owner_id'],

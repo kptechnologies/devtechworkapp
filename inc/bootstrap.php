@@ -348,6 +348,13 @@ function ensure_schema(): void
             }
         }
     }
+    if ($from < 40) {
+        // Spending per job order is read by job.
+        $has = q("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'wallet_txns' AND INDEX_NAME = 'idx_job'")->fetchColumn();
+        if (!(int)$has) {
+            q('ALTER TABLE wallet_txns ADD KEY idx_job (job_id)');
+        }
+    }
     save_setting('_schema_version', SCHEMA_VERSION);
 }
 

@@ -3,9 +3,64 @@
 
 const TXN_COLS = 'w.id, w.user_id, u.name AS user_name, w.kind, w.category, w.amount, w.effect, w.description, w.route, w.txn_date,
     w.status, w.review_note, w.staff_reply, w.reviewed_at, w.request_id, w.report_id, w.source, w.created_at, w.updated_at,
+    w.job_id, w.job_outcome, w.proof_note, jb.title AS job_title, jb.status AS job_status,
     c.name AS created_by_name, rv.name AS reviewed_by_name';
 const TXN_JOINS = 'FROM wallet_txns w JOIN users u ON u.id = w.user_id
-    LEFT JOIN users c ON c.id = w.created_by LEFT JOIN users rv ON rv.id = w.reviewed_by';
+    LEFT JOIN users c ON c.id = w.created_by LEFT JOIN users rv ON rv.id = w.reviewed_by LEFT JOIN jobs jb ON jb.id = w.job_id';
+
+/** How a trip or purchase for a job order ended, as staff report it with the expense. */
+const JOB_OUTCOMES = ['done' => 'Job finished', 'progress' => 'Work done, job not finished yet', 'none' => 'No work done'];
+
+/** Staff with no open job order can't spend or ask for money: they must get an admin to assign them one first. */
+const NO_JOB_MSG = 'Every expense and request for money must be charged to a job order, and you have no open job order assigned. Contact your admin to assign you one first.';
+
+/** Refuses with NO_JOB_MSG when the staff member has no open job order to charge money to. */
+function require_open_job(int $uid): void
+{
+    $has = q("SELECT 1 FROM jobs j WHERE j.status NOT IN ('done','cancelled') AND (j.created_by = ?
+        OR EXISTS (SELECT 1 FROM job_assignees a WHERE a.job_id = j.id AND a.user_id = ? AND a.removed_at IS NULL)) LIMIT 1", [$uid, $uid])->fetchColumn();
+    if (!$has) {
+        fail(NO_JOB_MSG, 422);
+    }
+}
+
+/**
+ * The job order money is being spent on: one the staff member is on or logged. A newly linked job must still be open;
+ * an expense already linked keeps its job whatever happens to the job. Admins can link any job.
+ */
+function spend_job(int $jobId, int $ownerId, array $me, ?int $keepId = null): array
+{
+    $j = q('SELECT id, title, status, created_by FROM jobs WHERE id = ?', [$jobId])->fetch();
+    if (!$j) {
+        fail('That job order no longer exists. Pick another.');
+    }
+    if ($jobId === $keepId) {
+        return $j;
+    }
+    $on = (int)$j['created_by'] === $ownerId
+        || q('SELECT 1 FROM job_assignees WHERE job_id = ? AND user_id = ? AND removed_at IS NULL', [$jobId, $ownerId])->fetchColumn();
+    if (!$on && !is_admin($me)) {
+        json_out(['ok' => false, 'error' => 'You can only spend on a job order you are assigned to.', 'fields' => ['job_id' => 'Pick one of your job orders.']], 422);
+    }
+    if (in_array($j['status'], ['done', 'cancelled'], true) && !is_admin($me)) {
+        json_out(['ok' => false, 'error' => 'That job order is closed, so no more money can be spent on it.', 'fields' => ['job_id' => 'This job is closed.']], 422);
+    }
+    return $j;
+}
+
+/** Proof of work sent with an expense or funding request: what was achieved, and photos or screenshots of it (upload field 'proof'). */
+function proof_input(array $in, string $ownerType, int $ownerId, array &$errors): string
+{
+    $note = str_in($in['proof_note'] ?? '', 3000);
+    if ($note === '') {
+        $errors['proof_note'] = 'Say what work you have done so far.';
+    }
+    $have = $ownerId ? (int)q('SELECT COUNT(*) FROM attachments WHERE owner_type = ? AND owner_id = ?', [$ownerType, $ownerId])->fetchColumn() : 0;
+    if (!$have && !count(uploaded_files('proof'))) {
+        $errors['proof'] = 'Add at least one photo or screenshot of the work.';
+    }
+    return $note;
+}
 
 function money_fmt(float $n): string
 {
@@ -14,9 +69,12 @@ function money_fmt(float $n): string
 
 function with_file_counts(array $rows, string $type = 'txn'): array
 {
-    $files = attachments_for($type, array_column($rows, 'id'));
+    $ids = array_column($rows, 'id');
+    $files = attachments_for($type, $ids);
+    $proof = attachments_for($type === 'txn' ? 'txnproof' : 'reqproof', $ids);
     foreach ($rows as &$r) {
         $r['files'] = count($files[(int)$r['id']] ?? []);
+        $r['proof_files'] = count($proof[(int)$r['id']] ?? []);
     }
     return $rows;
 }
@@ -87,12 +145,21 @@ function act_txn_get(array $in, array $me): void
 {
     $t = load_txn((int)($in['id'] ?? 0), $me);
     $t['attachments'] = attachments_for('txn', [$t['id']])[(int)$t['id']] ?? [];
+    $t['proof_attachments'] = attachments_for('txnproof', [$t['id']])[(int)$t['id']] ?? [];
+    $t['outcome_label'] = JOB_OUTCOMES[$t['job_outcome']] ?? '';
+    if ($t['job_id']) {
+        $t['job_ref'] = job_ref((int)$t['job_id']);
+        // Everything spent on this job so far, so a reviewer sees repeat trips at a glance.
+        $t['job_spend'] = q("SELECT COUNT(*) AS n, COALESCE(SUM(amount),0) AS total, COALESCE(SUM(job_outcome = 'none'),0) AS no_work
+            FROM wallet_txns WHERE job_id = ? AND kind = 'debit' AND status <> 'rejected'", [$t['job_id']])->fetch();
+    }
     if ($t['report_id']) {
         $t['report'] = q('SELECT id, report_date, location FROM reports WHERE id = ?', [$t['report_id']])->fetch() ?: null;
     }
     if ($t['request_id']) {
         $t['request'] = q('SELECT id, purpose, amount FROM fund_requests WHERE id = ?', [$t['request_id']])->fetch() ?: null;
         $t['request_attachments'] = attachments_for('request', [$t['request_id']])[(int)$t['request_id']] ?? [];
+        $t['request_proof'] = attachments_for('reqproof', [$t['request_id']])[(int)$t['request_id']] ?? [];
     }
     $t['history'] = q("SELECT a.action, a.details, a.created_at, u.name FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
                        WHERE a.entity = 'txn' AND a.entity_id = ? ORDER BY a.id", [$t['id']])->fetchAll();
@@ -133,15 +200,33 @@ function act_expense_save(array $in, array $me): void
     if ($desc === '') {
         $errors['description'] = 'Say what the money was for.';
     }
+    $ownerId = $existing ? (int)$existing['user_id'] : $me['id'];
+    // Staff must show the work the money paid for. Admins are trusted; expenses logged before this rule keep their old form.
+    $needProof = !is_admin($me) && (!$existing || trim((string)$existing['proof_note']) !== '' || $existing['job_id']);
+    $proofNote = $needProof ? proof_input($in, 'txnproof', $id, $errors) : str_in($in['proof_note'] ?? ($existing['proof_note'] ?? ''), 3000);
+    $jobId = (int)($in['job_id'] ?? 0) ?: null;
+    $outcome = (string)($in['job_outcome'] ?? '');
+    // Every expense is charged to a job order: no job order, no deduction.
+    if (!$jobId && $needProof) {
+        require_open_job($ownerId);
+        $errors['job_id'] = 'Pick the job order this money was spent on.';
+    }
+    if ($jobId && !isset(JOB_OUTCOMES[$outcome])) {
+        $errors['job_outcome'] = 'Say how far the job got.';
+    }
+    if (!$jobId) {
+        $outcome = '';
+    }
     if ($errors) {
         json_out(['ok' => false, 'error' => 'Check the highlighted fields.', 'fields' => $errors], 422);
     }
+    $job = $jobId ? spend_job($jobId, $ownerId, $me, $existing ? ((int)$existing['job_id'] ?: null) : null) : null;
     $existingFiles = $existing ? (int)q("SELECT COUNT(*) FROM attachments WHERE owner_type='txn' AND owner_id = ?", [$id])->fetchColumn() : 0;
-    if ($err = check_uploads('files', $existingFiles)) {
+    $existingProof = $existing ? (int)q("SELECT COUNT(*) FROM attachments WHERE owner_type='txnproof' AND owner_id = ?", [$id])->fetchColumn() : 0;
+    if ($err = check_uploads('files', $existingFiles) ?? check_uploads('proof', $existingProof)) {
         fail($err);
     }
     $reportId = (int)($in['report_id'] ?? 0) ?: null;
-    $ownerId = $existing ? (int)$existing['user_id'] : $me['id'];
     if ($reportId && !q('SELECT 1 FROM reports WHERE id = ? AND user_id = ?', [$reportId, $ownerId])->fetchColumn()) {
         $reportId = null;
     }
@@ -149,26 +234,38 @@ function act_expense_save(array $in, array $me): void
     db()->beginTransaction();
     if ($existing) {
         $status = $existing['status'] === 'queried' && !is_admin($me) ? 'posted' : $existing['status'];
-        q('UPDATE wallet_txns SET amount = ?, effect = ?, category = ?, description = ?, route = ?, txn_date = ?, report_id = ?, status = ?, updated_at = NOW() WHERE id = ?',
-            [$amount, -$amount, $category, $desc, str_in($in['route'] ?? '', 190), $date, $reportId, $status, $id]);
-        audit('expense_update', 'txn', $id, ['amount' => $amount, 'was' => (float)$existing['amount']]);
+        q('UPDATE wallet_txns SET amount = ?, effect = ?, category = ?, description = ?, route = ?, txn_date = ?, report_id = ?, status = ?,
+            job_id = ?, job_outcome = ?, proof_note = ?, updated_at = NOW() WHERE id = ?',
+            [$amount, -$amount, $category, $desc, str_in($in['route'] ?? '', 190), $date, $reportId, $status, $jobId, $outcome, $proofNote ?: null, $id]);
+        audit('expense_update', 'txn', $id, ['amount' => $amount, 'was' => (float)$existing['amount'], 'job' => $jobId]);
     } else {
         $id = wallet_add([
             'user_id' => $me['id'], 'kind' => 'debit', 'category' => $category, 'amount' => $amount,
             'description' => $desc, 'route' => str_in($in['route'] ?? '', 190), 'txn_date' => $date,
             'report_id' => $reportId, 'created_by' => $me['id'],
         ]);
-        audit('expense_create', 'txn', $id, ['amount' => $amount, 'category' => $category]);
+        q('UPDATE wallet_txns SET job_id = ?, job_outcome = ?, proof_note = ? WHERE id = ?', [$jobId, $outcome, $proofNote ?: null, $id]);
+        audit('expense_create', 'txn', $id, ['amount' => $amount, 'category' => $category, 'job' => $jobId]);
     }
     save_uploads('txn', $id, $me['id']);
+    save_uploads('txnproof', $id, $me['id'], 'proof');
+    // The job's timeline shows each trip and purchase, so repeat spending on an unfinished job is plain to see.
+    if ($job && (!$existing || (int)$existing['job_id'] !== $jobId || $existing['job_outcome'] !== $outcome || (float)$existing['amount'] !== $amount)) {
+        job_log($jobId, 'expense', ($existing ? 'Expense updated: ' : 'Expense: ') . money_fmt($amount) . ' ' . strtolower($category)
+            . ($desc !== '' ? ' (' . $desc . ')' : '') . ' — ' . JOB_OUTCOMES[$outcome] . '.' . ($proofNote !== '' ? "\nWork done: " . $proofNote : ''), null, $ownerId);
+    }
     db()->commit();
     touch_change();
 
     if (!is_admin($me)) {
+        $jobLine = $job ? "\n" . job_ref($jobId) . ' ' . $job['title'] . ' · ' . JOB_OUTCOMES[$outcome] : '';
         notify_approvers('expense', ($existing ? 'Updated expense: ' : 'New expense: ') . $me['name'] . ' · ' . money_fmt($amount),
-            $category . ' — ' . $desc, 'txn/' . $id, false);
+            $category . ' — ' . $desc . $jobLine, 'txn/' . $id, $outcome === 'none');
     }
-    json_out(['ok' => true, 'id' => $id, 'wallet' => wallet_stats($ownerId)]);
+    // Staff who say the job is finished are taken to it to mark it complete with photos and the client's sign-off.
+    $finish = $job && $outcome === 'done' && in_array($job['status'], JOB_ACTIVE, true)
+        && in_array($ownerId, job_assignee_ids($jobId), true) ? $jobId : null;
+    json_out(['ok' => true, 'id' => $id, 'wallet' => wallet_stats($ownerId), 'finish_job' => $finish]);
 }
 
 function act_expense_reply(array $in, array $me): void
@@ -185,8 +282,13 @@ function act_expense_reply(array $in, array $me): void
     if ($err = check_uploads('files', $existingFiles)) {
         fail($err);
     }
+    $existingProof = (int)q("SELECT COUNT(*) FROM attachments WHERE owner_type='txnproof' AND owner_id = ?", [$t['id']])->fetchColumn();
+    if ($err = check_uploads('proof', $existingProof)) {
+        fail($err);
+    }
     q("UPDATE wallet_txns SET staff_reply = ?, status = 'posted', updated_at = NOW() WHERE id = ?", [$reply, $t['id']]);
     save_uploads('txn', (int)$t['id'], $me['id']);
+    save_uploads('txnproof', (int)$t['id'], $me['id'], 'proof');
     audit('expense_reply', 'txn', (int)$t['id'], ['reply' => $reply]);
     touch_change();
     notify_approvers('expense', $me['name'] . ' answered your query · ' . money_fmt((float)$t['amount']), $reply, 'txn/' . $t['id'], false);
@@ -208,6 +310,7 @@ function delete_txn(array $t): void
 {
     db()->beginTransaction();
     delete_attachments_of('txn', (int)$t['id']);
+    delete_attachments_of('txnproof', (int)$t['id']);
     q('UPDATE fund_requests SET txn_id = NULL WHERE txn_id = ?', [$t['id']]);
     q('DELETE FROM wallet_txns WHERE id = ?', [$t['id']]);
     audit('txn_delete', 'txn', (int)$t['id'], ['user' => $t['user_name'], 'kind' => $t['kind'], 'amount' => (float)$t['amount'], 'desc' => $t['description']]);
@@ -351,7 +454,7 @@ function act_txn_review(array $in, array $me): void
 function ledger_where(array $in, array &$params): string
 {
     $w = ['1=1'];
-    foreach (['user_id' => 'w.user_id = ?', 'kind' => 'w.kind = ?', 'category' => 'w.category = ?'] as $k => $sql) {
+    foreach (['user_id' => 'w.user_id = ?', 'kind' => 'w.kind = ?', 'category' => 'w.category = ?', 'job_id' => 'w.job_id = ?'] as $k => $sql) {
         if (!empty($in[$k])) {
             $w[] = $sql;
             $params[] = $in[$k];
@@ -440,11 +543,14 @@ function act_requests_list(array $in, array $me): void
         $w .= ' AND f.status = ?';
         $params[] = $in['status'];
     }
-    $rows = q("SELECT f.*, u.name AS user_name, d.name AS decided_by_name FROM fund_requests f JOIN users u ON u.id = f.user_id
-               LEFT JOIN users d ON d.id = f.decided_by WHERE $w ORDER BY (f.status = 'pending') DESC, f.id DESC LIMIT 300", $params)->fetchAll();
+    $rows = q("SELECT f.*, u.name AS user_name, d.name AS decided_by_name, jb.title AS job_title, jb.status AS job_status FROM fund_requests f JOIN users u ON u.id = f.user_id
+               LEFT JOIN users d ON d.id = f.decided_by LEFT JOIN jobs jb ON jb.id = f.job_id WHERE $w ORDER BY (f.status = 'pending') DESC, f.id DESC LIMIT 300", $params)->fetchAll();
     $files = attachments_for('request', array_column($rows, 'id'));
+    $proof = attachments_for('reqproof', array_column($rows, 'id'));
     foreach ($rows as &$r) {
         $r['attachments'] = $files[(int)$r['id']] ?? [];
+        $r['proof_attachments'] = $proof[(int)$r['id']] ?? [];
+        $r['job_ref'] = $r['job_id'] ? job_ref((int)$r['job_id']) : null;
     }
     json_out(['ok' => true, 'items' => $rows]);
 }
@@ -460,16 +566,30 @@ function act_request_save(array $in, array $me): void
     if ($purpose === '') {
         fail('Say what the money is for.');
     }
-    if ($err = check_uploads('files')) {
+    // No money out without proof of the work done so far (admins are trusted).
+    $errors = [];
+    $proofNote = is_admin($me) ? str_in($in['proof_note'] ?? '', 3000) : proof_input($in, 'reqproof', 0, $errors);
+    $jobId = (int)($in['job_id'] ?? 0) ?: null;
+    if (!$jobId && !is_admin($me)) {
+        require_open_job($me['id']);
+        $errors['job_id'] = 'Pick the job order the money is for.';
+    }
+    if ($errors) {
+        json_out(['ok' => false, 'error' => 'Show the work you have done, and the job order it is for, before asking for more money.', 'fields' => $errors], 422);
+    }
+    $job = $jobId ? spend_job($jobId, $me['id'], $me) : null;
+    if ($err = check_uploads('files') ?? check_uploads('proof')) {
         fail($err);
     }
-    q("INSERT INTO fund_requests (user_id, amount, purpose, needed_by, status, created_at) VALUES (?,?,?,?, 'pending', NOW())",
-        [$me['id'], $amount, $purpose, valid_date($needed) ? $needed : null]);
+    q("INSERT INTO fund_requests (user_id, amount, purpose, needed_by, status, job_id, proof_note, created_at) VALUES (?,?,?,?, 'pending', ?, ?, NOW())",
+        [$me['id'], $amount, $purpose, valid_date($needed) ? $needed : null, $jobId, $proofNote ?: null]);
     $id = (int)db()->lastInsertId();
     save_uploads('request', $id, $me['id']);
-    audit('request_create', 'request', $id, ['amount' => $amount]);
+    save_uploads('reqproof', $id, $me['id'], 'proof');
+    audit('request_create', 'request', $id, ['amount' => $amount, 'job' => $jobId]);
     touch_change();
-    notify_approvers('request', 'Funding request: ' . $me['name'] . ' · ' . money_fmt($amount), $purpose, 'requests');
+    notify_approvers('request', 'Funding request: ' . $me['name'] . ' · ' . money_fmt($amount),
+        $purpose . ($job ? "\nFor " . job_ref($jobId) . ' ' . $job['title'] : ''), 'requests');
     json_out(['ok' => true, 'id' => $id]);
 }
 

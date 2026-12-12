@@ -225,7 +225,120 @@ function act_jobs_list(array $in, array $me): void
     $cp = [];
     $cw = job_where(array_diff_key($in, ['status' => 1, 'open' => 1]), $me, $cp);
     $counts = q("SELECT j.status, COUNT(*) AS n FROM jobs j WHERE $cw GROUP BY j.status", $cp)->fetchAll(PDO::FETCH_KEY_PAIR);
-    json_out(['ok' => true, 'items' => array_map('job_row', $rows), 'counts' => array_map('intval', $counts)]);
+    $items = array_map('job_row', $rows);
+    // Money spent on each job (expenses not rejected), for those who review money.
+    if (can_review_money($me) && $items) {
+        $ids = array_column($items, 'id');
+        $spent = q('SELECT job_id, SUM(amount) AS spent, COUNT(*) AS trips FROM wallet_txns WHERE kind = \'debit\' AND status <> \'rejected\'
+            AND job_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ') GROUP BY job_id', $ids)->fetchAll(PDO::FETCH_UNIQUE);
+        foreach ($items as &$it) {
+            $it['spent'] = (float)($spent[$it['id']]['spent'] ?? 0);
+            $it['spend_count'] = (int)($spent[$it['id']]['trips'] ?? 0);
+        }
+        unset($it);
+    }
+    json_out(['ok' => true, 'items' => $items, 'counts' => array_map('intval', $counts)]);
+}
+
+/**
+ * Expenses charged to a job: all of them for those who review money, otherwise only the viewer's own.
+ * Returns the rows and totals, with what went on trips where no work was done.
+ */
+function job_spending(int $jobId, array $me): array
+{
+    $params = [$jobId];
+    $w = "w.job_id = ? AND w.kind = 'debit'";
+    if (!can_review_money($me)) {
+        $w .= ' AND w.user_id = ?';
+        $params[] = $me['id'];
+    }
+    $rows = q("SELECT w.id, w.user_id, u.name AS user_name, w.category, w.amount, w.description, w.route, w.txn_date, w.status, w.job_outcome, w.proof_note,
+        (SELECT COUNT(*) FROM attachments f WHERE f.owner_type = 'txnproof' AND f.owner_id = w.id) AS proof_files
+        FROM wallet_txns w JOIN users u ON u.id = w.user_id WHERE $w ORDER BY w.txn_date DESC, w.id DESC", $params)->fetchAll();
+    $tot = ['total' => 0.0, 'count' => 0, 'days' => 0, 'no_work' => 0, 'no_work_total' => 0.0];
+    $days = [];
+    foreach ($rows as &$r) {
+        $r['outcome_label'] = JOB_OUTCOMES[$r['job_outcome']] ?? '';
+        if ($r['status'] === 'rejected') {
+            continue;
+        }
+        $tot['total'] += (float)$r['amount'];
+        $tot['count']++;
+        $days[$r['txn_date']] = true;
+        if ($r['job_outcome'] === 'none') {
+            $tot['no_work']++;
+            $tot['no_work_total'] += (float)$r['amount'];
+        }
+    }
+    unset($r);
+    $tot['days'] = count($days);
+    return ['items' => $rows, 'totals' => $tot, 'all' => can_review_money($me)];
+}
+
+/**
+ * Job spending report: what each job order has cost in expenses, how many trips ended with no work done,
+ * and how much has gone into jobs that still aren't finished, or were cancelled.
+ */
+function act_job_spending(array $in, array $me): void
+{
+    if (!can_review_money($me)) {
+        fail('Only admins and managers can see job spending.', 403);
+    }
+    $params = [];
+    // History imported from the old expense console predates job orders, so it's left out.
+    $w = "w.kind = 'debit' AND w.status <> 'rejected' AND w.source <> 'import'";
+    if (valid_date($in['from'] ?? null)) {
+        $w .= ' AND w.txn_date >= ?';
+        $params[] = $in['from'];
+    }
+    if (valid_date($in['to'] ?? null)) {
+        $w .= ' AND w.txn_date <= ?';
+        $params[] = $in['to'];
+    }
+    if (!empty($in['user_id'])) {
+        $w .= ' AND w.user_id = ?';
+        $params[] = (int)$in['user_id'];
+    }
+    $jobsW = $w . ' AND w.job_id IS NOT NULL';
+    $show = (string)($in['show'] ?? '');
+    if ($show === 'unfinished') {
+        $jobsW .= " AND j.status NOT IN ('done')";
+    } elseif ($show === 'waste') {
+        $jobsW .= " AND (j.status = 'cancelled' OR w.job_id IN (SELECT job_id FROM wallet_txns WHERE job_outcome = 'none' AND kind = 'debit' AND status <> 'rejected'))";
+    }
+    $rows = q("SELECT j.id, j.title, j.client_name, j.status, j.due_date, j.completed_at,
+            COUNT(*) AS spend_count, SUM(w.amount) AS spent, COUNT(DISTINCT w.txn_date) AS days, COUNT(DISTINCT w.user_id) AS staff,
+            SUM(w.job_outcome = 'none') AS no_work, SUM(CASE WHEN w.job_outcome = 'none' THEN w.amount ELSE 0 END) AS no_work_spent,
+            MIN(w.txn_date) AS first_spend, MAX(w.txn_date) AS last_spend,
+            GROUP_CONCAT(DISTINCT u.name ORDER BY u.name SEPARATOR ', ') AS staff_names
+        FROM wallet_txns w JOIN jobs j ON j.id = w.job_id JOIN users u ON u.id = w.user_id
+        WHERE $jobsW GROUP BY j.id ORDER BY spent DESC LIMIT 500", $params)->fetchAll();
+    foreach ($rows as &$r) {
+        $r['id'] = (int)$r['id'];
+        $r['ref'] = job_ref($r['id']);
+        foreach (['spend_count', 'days', 'staff', 'no_work'] as $k) {
+            $r[$k] = (int)$r[$k];
+        }
+        $r['spent'] = (float)$r['spent'];
+        $r['no_work_spent'] = (float)$r['no_work_spent'];
+        // Wasted: trips where nothing was done, plus everything spent on a job that was cancelled.
+        $r['wasted'] = $r['status'] === 'cancelled' ? $r['spent'] : $r['no_work_spent'];
+        $r['finished'] = $r['status'] === 'done';
+    }
+    unset($r);
+    $tot = q("SELECT COALESCE(SUM(w.amount),0) AS spent,
+            COALESCE(SUM(CASE WHEN w.job_id IS NULL THEN w.amount END),0) AS unlinked,
+            COALESCE(SUM(CASE WHEN w.job_id IS NOT NULL AND j.status <> 'done' THEN w.amount END),0) AS unfinished,
+            COALESCE(SUM(CASE WHEN j.status = 'cancelled' OR w.job_outcome = 'none' THEN w.amount END),0) AS wasted,
+            COALESCE(SUM(w.job_outcome = 'none'),0) AS no_work_trips
+        FROM wallet_txns w LEFT JOIN jobs j ON j.id = w.job_id WHERE $w", $params)->fetch();
+    // Who spends most without getting work done.
+    $staff = q("SELECT u.id, u.name, COUNT(*) AS spend_count, SUM(w.amount) AS spent, SUM(w.job_outcome = 'none') AS no_work,
+            SUM(CASE WHEN j.status = 'cancelled' OR w.job_outcome = 'none' THEN w.amount ELSE 0 END) AS wasted,
+            SUM(w.job_id IS NULL) AS unlinked
+        FROM wallet_txns w JOIN users u ON u.id = w.user_id LEFT JOIN jobs j ON j.id = w.job_id
+        WHERE $w GROUP BY u.id ORDER BY wasted DESC, spent DESC LIMIT 200", $params)->fetchAll();
+    json_out(['ok' => true, 'items' => $rows, 'totals' => array_map('floatval', $tot), 'staff' => $staff]);
 }
 
 function act_job_get(array $in, array $me): void
@@ -247,6 +360,7 @@ function act_job_get(array $in, array $me): void
     $j['is_assignee'] = in_array($me['id'], array_map('intval', array_column($j['assignees'], 'id')), true);
     $j['tasks'] = job_tasks($j['id'], $me);
     $j['docs'] = function_exists('job_docs') ? job_docs($j['id'], $me) : [];
+    $j['spending'] = job_spending($j['id'], $me);
     $j['pending_extension'] = pending_extensions($j['id'])[0] ?? null;
     $j['self_closed'] = (int)$j['self_closed'];
     // Staff can change a job they logged until it's accepted, and until the edit lock (inc/edit_lock.php).
@@ -648,6 +762,12 @@ function act_job_delete(array $in, array $me): void
 {
     require_admin();
     $job = load_job((int)($in['id'] ?? 0), $me);
+    // Money spent on a job must stay traceable to it: cancel the job instead.
+    if (q("SELECT 1 FROM wallet_txns WHERE job_id = ? AND status <> 'rejected' LIMIT 1", [$job['id']])->fetchColumn()) {
+        fail('Expenses have been charged to this job, so it can\'t be deleted. Cancel it instead; its spending then counts as wasted.');
+    }
+    q('UPDATE wallet_txns SET job_id = NULL WHERE job_id = ?', [$job['id']]);
+    q('UPDATE fund_requests SET job_id = NULL WHERE job_id = ?', [$job['id']]);
     db()->beginTransaction();
     foreach (q('SELECT id FROM job_updates WHERE job_id = ?', [$job['id']])->fetchAll(PDO::FETCH_COLUMN) as $uid) {
         delete_attachments_of('jobnote', (int)$uid);
