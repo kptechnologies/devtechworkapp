@@ -205,7 +205,7 @@
         ${t.request ? `<dt>Funding request</dt><dd>${esc(t.request.purpose)}</dd>` : ''}
         ${t.job_id ? `<dt>Job order</dt><dd><a href="#/jobs/${t.job_id}">${esc(t.job_ref)} · ${esc(t.job_title || '')}</a> ${t.job_status ? `<span class="faint small">(${esc(t.job_status.replace('_', ' '))})</span>` : ''}
           ${t.job_spend && canReviewMoney() ? `<div class="small ${+t.job_spend.no_work ? 'bad' : 'faint'}">${+t.job_spend.n} expense${+t.job_spend.n === 1 ? '' : 's'} on this job so far · ${money(t.job_spend.total)}${+t.job_spend.no_work ? ` · ${t.job_spend.no_work} with no work done` : ''}</div>` : ''}</dd>
-          <dt>Outcome</dt><dd>${outcomePill(t.job_outcome) || '—'}</dd>` : ''}
+          ${t.kind === 'debit' ? `<dt>Outcome</dt><dd>${outcomePill(t.job_outcome) || '—'}</dd>` : ''}` : ''}
         <dt>Entered by</dt><dd>${esc(t.created_by_name || '—')} · ${esc(ago(t.created_at))}</dd>
         ${t.reviewed_by_name && t.status !== 'queried' ? `<dt>Reviewed by</dt><dd>${esc(t.reviewed_by_name)} · ${esc(fmtDateTime(t.reviewed_at))}${t.review_note && t.status === 'approved' ? '<br>' + esc(t.review_note) : ''}</dd>` : ''}
         ${t.source === 'import' ? '<dt>Source</dt><dd>Imported history</dd>' : ''}
@@ -439,6 +439,8 @@
   App.route('pay', async (ctx) => {
     const preselect = new URLSearchParams(location.hash.split('?')[1] || '').get('to');
     const staff = (await api('balances')).items.filter((s) => +s.active === 1 && !s.on_leave);
+    let openJobs = [];
+    try { openJobs = (await api('jobs_list', { query: { status: 'active' } })).items; } catch { /* the job field just stays empty */ }
     ctx.el.innerHTML = `
       <div class="page-head"><div><h1>Send payment</h1><p class="muted">Daily allowance, work budget or top-up. Each person gets a notification and an email.</p></div>
         <div class="actions"><button class="btn" id="py-adjust"><i class="ti ti-adjustments"></i>Adjust a balance</button></div></div>
@@ -448,6 +450,8 @@
           ${staff.length ? `<div class="opts">${staff.map((s) => `<label class="opt"><input type="checkbox" data-multi="1" name="user_ids" value="${s.id}" ${String(s.id) === preselect ? 'checked' : ''}><span>
             <span class="avatar sm" style="width:22px;height:22px;font-size:10px">${esc(App.initials(s.name))}</span>${esc(s.name)} <span class="faint small num">${money(s.balance, { short: true })}</span></span></label>`).join('')}</div>`
             : '<p class="faint">No staff yet. <a href="#/staff">Add staff</a> first.</p>'}</div>
+        <div class="field" data-field="job_id"><label for="py-job">Post to job order</label>
+          <select id="py-job" name="job_id"></select><div class="help" id="py-job-help"></div></div>
         <div class="field"><div class="label">Type</div><div class="opts">${App.cfg.credit_types.map((c, i) => `<label class="opt"><input type="radio" name="category" value="${esc(c)}" ${i === 0 ? 'checked' : ''}><span><i class="ti ti-${catIcon(c)}" style="font-size:15px"></i>${esc(c)}</span></label>`).join('')}</div></div>
         <div class="form-row"><div class="field"><label for="py-amt">Amount per person (${esc(App.cfg.currency)}) <span class="req">*</span></label>
           <input type="number" id="py-amt" name="amount" class="amount-input" min="0" step="0.01" value="${App.cfg.allowance || ''}" placeholder="0.00"></div>
@@ -467,9 +471,27 @@
       const n = (d.user_ids || []).length;
       const amt = Number(d.amount) || 0;
       $('#py-sum', ctx.el).textContent = money(n * amt);
-      $('#py-sum2', ctx.el).textContent = `${n} recipient${n === 1 ? '' : 's'} × ${money(amt)} · ${d.category || ''}`;
+      const job = openJobs.find((j) => +j.id === +d.job_id);
+      $('#py-sum2', ctx.el).textContent = `${n} recipient${n === 1 ? '' : 's'} × ${money(amt)} · ${d.category || ''}${job ? ` · ${job.ref}` : ''}`;
     };
-    $('#py-all', ctx.el).addEventListener('change', (e) => { $$('input[name=user_ids]', form).forEach((c) => { c.checked = e.target.checked; }); sum(); });
+    /** Job orders every picked recipient is on (assigned to, or logged it). Rebuilt whenever the recipients change. */
+    const onJob = (j, uid) => +j.created_by === uid || j.assignees.some((a) => +a.id === uid);
+    const jobSel = $('#py-job', ctx.el);
+    const fillJobs = () => {
+      const ids = $$('input[name=user_ids]:checked', form).map((c) => +c.value);
+      const keep = jobSel.value;
+      const jobs = ids.length ? openJobs.filter((j) => ids.every((u) => onJob(j, u))) : [];
+      jobSel.innerHTML = `<option value="">${ids.length ? 'No job order (general payment)' : 'Pick recipients first'}</option>`
+        + jobs.map((j) => `<option value="${j.id}">${esc(j.ref)} · ${esc(j.title)}${j.client_name ? ` · ${esc(j.client_name)}` : ''}</option>`).join('');
+      jobSel.disabled = !jobs.length;
+      if (jobs.some((j) => String(j.id) === keep)) jobSel.value = keep;
+      $('#py-job-help', ctx.el).textContent = !ids.length ? 'Shows the open job orders assigned to the staff you pick.'
+        : jobs.length ? `${jobs.length} open job order${jobs.length === 1 ? '' : 's'} ${ids.length === 1 ? 'assigned to this staff member' : 'shared by everyone picked'}. The payment shows on the job's spending.`
+        : ids.length === 1 ? 'This staff member has no open job order assigned.' : 'The people picked share no open job order. Pick one person to see their jobs.';
+    };
+    form.addEventListener('change', (e) => { if (e.target.name === 'user_ids') fillJobs(); });
+    fillJobs();
+    $('#py-all', ctx.el).addEventListener('change', (e) => { $$('input[name=user_ids]', form).forEach((c) => { c.checked = e.target.checked; }); fillJobs(); sum(); });
     form.addEventListener('input', sum);
     form.addEventListener('change', sum);
     sum();
@@ -483,12 +505,13 @@
       if (!(Number(d.amount) > 0)) errs.amount = 'Enter an amount above 0.';
       if (Object.keys(errs).length) { App.showErrors(form, errs); return; }
       const total = d.user_ids.length * Number(d.amount);
-      if (!(await App.confirm('Send payment?', `${money(total)} in total to ${d.user_ids.length} staff (${money(d.amount)} each) as ${esc(d.category)}.`, { ok: 'Send now' }))) return;
+      const job = openJobs.find((j) => +j.id === +d.job_id);
+      if (!(await App.confirm('Send payment?', `${money(total)} in total to ${d.user_ids.length} staff (${money(d.amount)} each) as ${esc(d.category)}${job ? `, posted to ${esc(job.ref)} ${esc(job.title)}` : ''}.`, { ok: 'Send now' }))) return;
       try {
-        const r = await App.busy(btn, () => api('credit_send', { data: { ...d, user_ids: d.user_ids.map(Number) }, files: up.files() }));
+        const r = await App.busy(btn, () => api('credit_send', { data: { ...d, user_ids: d.user_ids.map(Number), job_id: +d.job_id || 0 }, files: up.files() }));
         toast(`Sent to ${r.count} staff`);
         App.reroute();
-      } catch (err) { App.fail(err); }
+      } catch (err) { App.showErrors(form, err.fields); App.fail(err); }
     });
   }, { title: 'Send payment', admin: true });
 

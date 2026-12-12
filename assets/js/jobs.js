@@ -14,22 +14,23 @@
 
   /** Money charged to this job: every expense for those who review money, otherwise the viewer's own. */
   const spendingHtml = (sp) => {
-    if (!sp || (!sp.items.length && !sp.all)) return '';
+    if (!sp || (!sp.items.length && !sp.all && !sp.totals.paid_count)) return '';
     const t = sp.totals;
+    const paid = t.paid_count ? `<div><div class="faint small">Paid out for this job</div><b class="num in">${App.money(t.paid)}</b> <span class="faint small">(${t.paid_count})</span></div>` : '';
     return `<div class="sec-title" style="display:flex;align-items:center;justify-content:space-between">${sp.all ? 'Money spent on this job' : 'Your expenses on this job'}
         ${sp.all ? '<a class="btn sm ghost" href="#/job-spending"><i class="ti ti-report-money"></i>All jobs</a>' : ''}</div>
       ${sp.items.length ? `<div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:8px">
           <div><div class="faint small">Spent</div><b class="num">${App.money(t.total)}</b></div>
           <div><div class="faint small">Expenses</div><b>${t.count}</b></div>
           <div><div class="faint small">Days out</div><b>${t.days}</b></div>
-          <div><div class="faint small">No work done</div><b class="${t.no_work ? 'bad' : ''}">${t.no_work}${t.no_work ? ` · ${App.money(t.no_work_total)}` : ''}</b></div></div>
+          <div><div class="faint small">No work done</div><b class="${t.no_work ? 'bad' : ''}">${t.no_work}${t.no_work ? ` · ${App.money(t.no_work_total)}` : ''}</b></div>${paid}</div>
         <ul class="list">${sp.items.map((x) => `<li class="li" data-txn="${x.id}"><div class="li-icon tone-out"><i class="ti ti-${App.catIcon(x.category)}"></i></div>
           <div class="main-col"><div class="t">${esc(x.category)}${sp.all ? ` · ${esc(x.user_name)}` : ''}</div>
             <div class="s">${esc(fmtDate(x.txn_date))}${x.route ? ' · ' + esc(x.route) : ''}${x.description ? ' · ' + esc(x.description) : ''}</div>
             ${x.proof_note ? `<div class="s ellipsis">Work done: ${esc(x.proof_note)}</div>` : ''}</div>
           <div style="text-align:right"><div class="amt out" style="${x.status === 'rejected' ? 'text-decoration:line-through' : ''}">${App.money(x.amount)}</div>
             <div style="margin-top:2px">${App.outcomePill ? App.outcomePill(x.job_outcome) : ''}${+x.proof_files ? '' : ' <span class="small bad">No proof</span>'}</div></div></li>`).join('')}</ul>`
-        : '<p class="faint small">No expenses have been charged to this job yet.</p>'}`;
+        : `${paid ? `<div style="margin-bottom:8px">${paid}</div>` : ''}<p class="faint small">No expenses have been charged to this job yet.</p>`}`;
   };
 
   /** What a shared link points at, for its icon and label. */

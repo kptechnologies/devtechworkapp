@@ -353,15 +353,21 @@ function act_credit_send(array $in, array $me): void
     }
     $in_ = implode(',', array_fill(0, count($ids), '?'));
     $valid = array_map('intval', q("SELECT id FROM users WHERE active = 1 AND id IN ($in_)", $ids)->fetchAll(PDO::FETCH_COLUMN));
+    $job = payment_job((int)($in['job_id'] ?? 0), $valid);
+    $jobId = $job ? (int)$job['id'] : null;
 
     db()->beginTransaction();
     $txnIds = [];
     foreach ($valid as $uid) {
         $txnIds[$uid] = wallet_add([
             'user_id' => $uid, 'kind' => 'credit', 'category' => $type, 'amount' => $amount,
-            'description' => $desc, 'txn_date' => $date, 'created_by' => $me['id'],
+            'description' => $desc, 'txn_date' => $date, 'job_id' => $jobId, 'created_by' => $me['id'],
         ]);
-        audit('credit_send', 'txn', $txnIds[$uid], ['amount' => $amount, 'type' => $type]);
+        audit('credit_send', 'txn', $txnIds[$uid], ['amount' => $amount, 'type' => $type, 'job' => $jobId]);
+    }
+    if ($job) {
+        job_log($jobId, 'expense', 'Payment sent: ' . money_fmt($amount) . ' ' . strtolower($type) . ' to ' . user_names(array_keys($txnIds))
+            . (count($txnIds) > 1 ? ' (' . money_fmt($amount * count($txnIds)) . ' in total)' : '') . ($desc !== '' ? ' — ' . $desc : '') . '.');
     }
     // One upload, shared by every recipient's transaction.
     if ($txnIds) {
@@ -378,9 +384,36 @@ function act_credit_send(array $in, array $me): void
     touch_change();
     foreach ($txnIds as $uid => $tid) {
         notify([$uid], 'credit', money_fmt($amount) . ' ' . strtolower($type) . ' received',
-            ($desc ? $desc . "\n" : '') . 'New balance: ' . money_fmt(wallet_balance($uid)), 'txn/' . $tid);
+            ($desc ? $desc . "\n" : '') . ($job ? 'For ' . job_ref($jobId) . ' ' . $job['title'] . "\n" : '')
+            . 'New balance: ' . money_fmt(wallet_balance($uid)), 'txn/' . $tid);
     }
     json_out(['ok' => true, 'count' => count($txnIds)]);
+}
+
+/**
+ * The job order a payment is posted to (optional). It must be open, and every recipient must be on it,
+ * so money sent for a job lands with the people doing it.
+ */
+function payment_job(int $jobId, array $userIds): ?array
+{
+    if (!$jobId) {
+        return null;
+    }
+    $j = q('SELECT id, title, status, created_by FROM jobs WHERE id = ?', [$jobId])->fetch();
+    if (!$j) {
+        json_out(['ok' => false, 'error' => 'That job order no longer exists. Pick another.', 'fields' => ['job_id' => 'Pick another job order.']], 422);
+    }
+    if (in_array($j['status'], ['done', 'cancelled'], true)) {
+        json_out(['ok' => false, 'error' => 'That job order is closed, so no more money can be posted to it.', 'fields' => ['job_id' => 'This job is closed.']], 422);
+    }
+    $on = array_map('intval', q('SELECT user_id FROM job_assignees WHERE job_id = ? AND removed_at IS NULL', [$jobId])->fetchAll(PDO::FETCH_COLUMN));
+    $on[] = (int)$j['created_by'];
+    $off = array_diff($userIds, $on);
+    if ($off) {
+        json_out(['ok' => false, 'error' => user_names($off) . ' ' . (count($off) === 1 ? 'is' : 'are') . ' not assigned to ' . job_ref($jobId)
+            . '. Assign them to the job first, or send their payment separately.', 'fields' => ['job_id' => 'Not every recipient is on this job.']], 422);
+    }
+    return $j;
 }
 
 function act_adjust(array $in, array $me): void
@@ -642,7 +675,7 @@ function act_request_decide(array $in, array $me): void
     $tid = wallet_add([
         'user_id' => (int)$r['user_id'], 'kind' => 'credit', 'category' => str_in($in['category'] ?? '', 80) ?: 'Work budget',
         'amount' => $amount, 'description' => 'Funding request: ' . $r['purpose'], 'txn_date' => today(),
-        'request_id' => (int)$r['id'], 'created_by' => $me['id'],
+        'request_id' => (int)$r['id'], 'job_id' => $r['job_id'] ? (int)$r['job_id'] : null, 'created_by' => $me['id'],
     ]);
     q("UPDATE fund_requests SET status = 'approved', admin_note = ?, txn_id = ?, decided_by = ?, decided_at = NOW() WHERE id = ?", [$note, $tid, $me['id'], $r['id']]);
     audit('request_approve', 'request', (int)$r['id'], ['amount' => $amount, 'txn' => $tid]);
